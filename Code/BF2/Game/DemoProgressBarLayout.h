@@ -60,6 +60,16 @@ const int ticketsGap = 6;
 const Rect tickets1 = { rightX0, textY, rightMid - ticketsGap - rightX0, 14 };
 const Rect tickets2 = { rightMid + ticketsGap, textY, rightX1 - rightMid - ticketsGap, 14 };
 const Rect seekText = { rightX0, textY, rightX1 - rightX0, 14 };
+// The view tools, on the camera row under the tickets and centred like them: a fog icon and the fog
+// levels (0 = the map's own fog, 3 = none), then the followed player's line of sight and the players
+// through walls.
+const int fogLevels = 4;
+const int viewToolsW = 14 + 4 + fogLevels * smoothW + (fogLevels - 1) * smoothGap + 8 + 24 + 4 + 24;
+const Rect fogIcon = { rightX0 + (rightX1 - rightX0 - viewToolsW) / 2, row2Y + 4, 14, 10 };
+const int fogX0 = fogIcon.x + fogIcon.w + 4;
+const Rect sightButton = { fogX0 + fogLevels * smoothW + (fogLevels - 1) * smoothGap + 8, row2Y, 24,
+                           buttonH };
+const Rect wallsButton = { sightButton.x + sightButton.w + 4, row2Y, 24, buttonH };
 
 // The track: five lanes over one band, each lane an icon at the left and a strip along the track.
 // Lanes, top to bottom: captures, vehicles lost, the match's deaths, the followed player's deaths

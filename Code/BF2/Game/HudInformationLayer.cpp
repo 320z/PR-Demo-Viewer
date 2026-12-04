@@ -45,6 +45,7 @@
 #include "GameServer/ServerSettings.h"
 #include "DemoRecorder/DemoTimeline.h"   // [CHOSEN, not recovered] the demo bar's markers
 #include "DemoRecorder/DemoSpectatorCamera.h"   // [CHOSEN, not recovered] demoCameraSmoothing
+#include "DemoRecorder/DemoViewerOverlay.h"     // [CHOSEN, not recovered] the view tools
 #include <vector>
 #include <cstring>
 #include <cwchar>
@@ -1079,6 +1080,10 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     for (int i = 0; i < demoSmoothButtons; ++i)
         m_demoCamSmoothSel[i] = client && demoCameraSmoothing() == i;
     m_demoCamRollMode = client && demoCameraRollMode();
+    for (int i = 0; i < demoFogButtons; ++i)
+        m_demoFogSel[i] = client && demoFogLevel() == i;
+    m_demoSightLine = client && demoSightLine();
+    m_demoPlayersThroughWalls = client && demoPlayersThroughWalls();
 
     int elapsed = 0;
     int total = 0;
@@ -1563,6 +1568,10 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     m_demoCamRollMode = false;
     for (int i = 0; i < demoSmoothButtons; ++i)
         m_demoCamSmoothSel[i] = false;
+    for (int i = 0; i < demoFogButtons; ++i)
+        m_demoFogSel[i] = false;
+    m_demoSightLine = false;
+    m_demoPlayersThroughWalls = false;
     m_demoTicketsString[0] = m_demoTicketsString[1] = emptyWideString;
     m_demoMarkerSeekTick = -1;
     m_demoTimelineVersion = 0xFFFFFFFFu;
@@ -1825,6 +1834,10 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     registerBool("DemoCamRollMode", &m_demoCamRollMode);
     for (int i = 0; i < demoSmoothButtons; ++i)
         registerBool(formatString("DemoCamSmooth%iSel", i), &m_demoCamSmoothSel[i]);
+    for (int i = 0; i < demoFogButtons; ++i)
+        registerBool(formatString("DemoFog%iSel", i), &m_demoFogSel[i]);
+    registerBool("DemoSightLine", &m_demoSightLine);
+    registerBool("DemoPlayersThroughWalls", &m_demoPlayersThroughWalls);
     registerWideString("DemoTeam1TicketsString", &m_demoTicketsString[0]);
     registerWideString("DemoTeam2TicketsString", &m_demoTicketsString[1]);
     registerBool("SquadOptionsShow", &m_state.SquadOptionsShow);

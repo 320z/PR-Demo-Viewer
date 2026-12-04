@@ -164,6 +164,18 @@ public:
     float  m_smoothDistance;
     float  m_smoothHeight;
 
+    // [CHOSEN, not recovered] OpenBF2 addition: in the free camera, Space (the next-player key)
+    // follows the player nearest the middle of the view, within focusConeDegrees, in third person;
+    // with nobody there it takes the next player as before. The follow view starts on the camera's
+    // side of that player, and the camera flies there from where it was: m_focusFrom eased into
+    // the follow view over m_focusSeconds of wall-clock time.
+    bool focusPlayerInView();
+    void applyFocusTransition(double now);
+    bool   m_focusActive;
+    double m_focusStart;
+    float  m_focusSeconds;
+    Mat4   m_focusFrom;
+
 private:
     DemoSpectatorCamera(const DemoSpectatorCamera&);       // not in the binary; not generated
     DemoSpectatorCamera& operator=(const DemoSpectatorCamera&);

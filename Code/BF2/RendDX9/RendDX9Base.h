@@ -562,6 +562,21 @@ void stateManagerSetVertexDeclaration(IDirect3DVertexDeclaration9* declaration);
 // display-mode render probe sub_10009FF0 (RendDX9Init.cpp), which binds the shaders it assembles.
 void stateManagerSetVertexShader(IDirect3DVertexShader9* shader);
 void stateManagerSetPixelShader(IDirect3DPixelShader9* shader);
+// [CHOSEN, not recovered] OpenBF2's demo viewer overlay: constants through the mirror, and the
+// mirrored constants and shaders read back (StateManager.cpp).
+void stateManagerSetVertexShaderConstantF(unsigned int reg, const float* data, unsigned int count);
+void stateManagerSetPixelShaderConstantF(unsigned int reg, const float* data, unsigned int count);
+void stateManagerGetVertexShaderConstantF(unsigned int reg, float* out, unsigned int count);
+void stateManagerGetPixelShaderConstantF(unsigned int reg, float* out, unsigned int count);
+void* stateManagerCurrentVertexShader();
+void* stateManagerCurrentPixelShader();
+// [CHOSEN, not recovered] OpenBF2's demo viewer overlay (DemoViewerOverlayDraw.cpp): a skinned
+// mesh drawn this frame, noted if its owner is a soldier to show through walls; the overlay's pass,
+// over the finished world; and the two uploads SkinnedMesh::drawDemoOverlay makes.
+void demoOverlayNoteSkinnedMesh(void* skinnedMesh, const void* ownerObject);
+void demoOverlayDraw();
+void demoOverlaySetObjectToClip(const float* matrix16);
+void demoOverlaySetBones(const float* const* bones16, unsigned int count);
 void stateManagerClear(unsigned int flags, unsigned int colour, float depth,
                        unsigned int stencil);
 void flushRenderTargetsSeam();

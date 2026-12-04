@@ -2308,6 +2308,11 @@ bool Renderer::renderFrame(double time, float deltaTime)
                                 "post-production pass)", this, 0x28);
             }
 
+            // [CHOSEN, not recovered] OpenBF2's demo viewer: its overlay over the finished world,
+            // while the world's depth is still there (DemoViewerOverlayDraw.cpp). Nothing outside
+            // demo playback.
+            demoOverlayDraw();
+
             if (self[1440])
             {
                 // sub_100057E0(2, 0, 1.0f, 0, 0, 0) - the z-only clear before the first-person

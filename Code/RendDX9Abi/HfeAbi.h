@@ -129,7 +129,9 @@ public:
     virtual void  registerSimpleSingleton(const renddx9abi::HostString& name,
                                           void* object) = 0;                // +0x50  read 0x100A8759
     virtual void  reserved_unregisterSimpleSingleton() = 0;                 // +0x54
-    virtual void  reserved_getSimpleSingleton() = 0;                        // +0x58
+    // Core/ClassManager.h: getSimpleSingleton(const std::string&) const, ELF +0x5C. Named for
+    // OpenBF2's demo viewer overlay (RendDX9/DemoViewerOverlayDraw.cpp).
+    virtual void* getSimpleSingleton(const renddx9abi::HostString& name) const = 0;  // +0x58
     virtual void  reserved_getPrintableSingletonList() = 0;                 // +0x5C
     virtual void  reserved_getAllClassIncludingSubstring() = 0;             // +0x60
     virtual void  reserved_initSingletons() = 0;                            // +0x64

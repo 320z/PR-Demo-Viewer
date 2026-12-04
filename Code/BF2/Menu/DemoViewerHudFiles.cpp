@@ -308,6 +308,42 @@ const char* const rollRows[] = {
     ".############.",
     "..##########..",
     "....######...." };
+// The fog levels: three wavy bands of haze, 14 x 10.
+const char* const fogRows[] = {
+    "..............",
+    ".####...####..",
+    "#....###....##",
+    "..............",
+    ".####...####..",
+    "#....###....##",
+    "..............",
+    ".####...####..",
+    "#....###....##",
+    ".............." };
+// The line of sight: an eye, 14 x 10.
+const char* const sightRows[] = {
+    "..............",
+    "....######....",
+    "..##......##..",
+    ".#....##....#.",
+    "#....####....#",
+    "#....####....#",
+    ".#....##....#.",
+    "..##......##..",
+    "....######....",
+    ".............." };
+// The players through walls: a soldier behind a hatched wall, 14 x 10.
+const char* const wallsRows[] = {
+    "#.#......##...",
+    ".#.#....####..",
+    "#.#......##...",
+    ".#.#....####..",
+    "#.#....######.",
+    ".#.#...######.",
+    "#.#.....####..",
+    ".#.#....#..#..",
+    "#.#.....#..#..",
+    ".#.#....#..#.." };
 
 // An uncompressed 32-bit DDS without mips. Every side is at least 8 (the engine skips smaller
 // mips); a node smaller than its texture stretches it.
@@ -574,6 +610,29 @@ std::string demoProgressScript()
     s.picture("DemoProgressControls", "DemoBarCinemaSel", cinemaButton, "bar_selected24.dds", none,
               "DemoCinematicView");
     s.picture("DemoProgressControls", "DemoBarCinemaIcon", cinemaIconRect, "bar_cinema.dds");
+    s.line("rem The view tools at the right: the map's fog (0 = the map's own, 3 = none), the followed");
+    s.line("rem player's line of sight and the players through walls.");
+    s.picture("DemoProgressControls", "DemoBarFogIcon", demoBar::fogIcon, "bar_fog.dds");
+    for (int i = 0; i < fogLevels; ++i) {
+        const Rect fog = { fogX0 + i * (smoothW + smoothGap), row2Y, smoothW, buttonH };
+        const Rect label = { fog.x, text2Y, smoothW, 14 };
+        s.button("DemoProgressControls", format("DemoBarFog%d", i), fog, "bar_button18.dds",
+                 "bar_button18_hover.dds", format("demo.setFogLevel %d", i));
+        s.picture("DemoProgressControls", format("DemoBarFogSel%d", i), fog, "bar_selected18.dds", none,
+                  format("DemoFog%dSel", i));
+        s.text("DemoProgressControls", format("DemoBarFogLabel%d", i), label, Centre, format("%d", i));
+    }
+    const Rect sightIconRect = { sightButton.x + 5, row2Y + 4, 14, 10 };
+    const Rect wallsIconRect = { wallsButton.x + 5, row2Y + 4, 14, 10 };
+    s.button("DemoProgressControls", "DemoBarSight", sightButton, "bar_button24.dds", "bar_button24_hover.dds",
+             "demo.toggleSightLine");
+    s.picture("DemoProgressControls", "DemoBarSightSel", sightButton, "bar_selected24.dds", none, "DemoSightLine");
+    s.picture("DemoProgressControls", "DemoBarSightIcon", sightIconRect, "bar_sight.dds");
+    s.button("DemoProgressControls", "DemoBarWalls", wallsButton, "bar_button24.dds", "bar_button24_hover.dds",
+             "demo.togglePlayersThroughWalls");
+    s.picture("DemoProgressControls", "DemoBarWallsSel", wallsButton, "bar_selected24.dds", none,
+              "DemoPlayersThroughWalls");
+    s.picture("DemoProgressControls", "DemoBarWallsIcon", wallsIconRect, "bar_walls.dds");
     s.line("rem A click on the lanes seeks where the hover line stands.");
     s.button("DemoProgressControls", "DemoBarSeek", clickArea, none, none, "demo.seekDemoToPointer");
     s.line("");
@@ -645,6 +704,9 @@ std::vector<DemoViewerHudFile> demoViewerHudFiles()
         { "bar_camera.dds", DEMO_ICON(cameraRows, light) },
         { "bar_roll.dds", DEMO_ICON(rollRows, light) },
         { "bar_cinema.dds", DEMO_ICON(cinemaRows, light) },
+        { "bar_fog.dds", DEMO_ICON(fogRows, light) },
+        { "bar_sight.dds", DEMO_ICON(sightRows, light) },
+        { "bar_walls.dds", DEMO_ICON(wallsRows, light) },
         { "bar_icon_flag.dds", DEMO_ICON(flagRows, white) },
         { "bar_icon_vehicle.dds", DEMO_ICON(vehicleRows, white) },
         { "bar_icon_death.dds", DEMO_ICON(deathRows, white) },

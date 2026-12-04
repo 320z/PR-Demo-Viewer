@@ -1309,6 +1309,29 @@ void stateManagerSetVertexShaderConstantF(unsigned int reg, const float* data, u
     smSetVertexShaderConstantF(sm(), reg, data, count);
 }
 
+// [CHOSEN, not recovered] OpenBF2's demo viewer overlay (DemoViewerOverlayDraw.cpp): the pixel
+// constants through the same mirror, and the mirrored constants and shaders read back, so the
+// overlay can put back what it changed.
+void stateManagerSetPixelShaderConstantF(unsigned int reg, const float* data, unsigned int count)
+{
+    smSetPixelShaderConstantF(sm(), reg, data, count);
+}
+
+void stateManagerGetVertexShaderConstantF(unsigned int reg, float* out, unsigned int count)
+{
+    ::memcpy(out, sm()->vsConst[reg], 16u * count);
+}
+
+void stateManagerGetPixelShaderConstantF(unsigned int reg, float* out, unsigned int count)
+{
+    ::memcpy(out, sm()->psConst[reg], 16u * count);
+}
+
+void* stateManagerCurrentVertexShader()
+{
+    return sm()->vertexShader;
+}
+
 
 // The base renderer's draw wrappers, 0x10005870 (DrawPrimitive) and 0x10005820
 // (DrawIndexedPrimitive). Both live in the base TU in the shipped image but belong to this

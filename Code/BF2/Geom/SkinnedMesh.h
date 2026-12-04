@@ -141,6 +141,10 @@ public:
     // Draws the shadow pass; only caster and alphaPass are consumed.
     void drawShadowMap(void* caster, unsigned int, unsigned int, unsigned int,
                        bool alphaPass, unsigned int);        // +0x20
+    // [CHOSEN, not recovered] OpenBF2's demo viewer: the mesh again as drawn this frame (its LOD
+    // and bones) for the players shown through walls. The caller binds the shaders and the states
+    // (RendDX9/DemoViewerOverlayDraw.cpp); this binds the geometry and uploads the matrices.
+    void drawDemoOverlay(const Mat4& viewProjection);
     // the real destructor, reached through the +0x34 scalar deleting destructor.
     // NOT read. It has 104 Mat4 allocations and four vectors to undo, so it is not guessable.
     ~SkinnedMesh();                                          // 0x101A7A10        frontier

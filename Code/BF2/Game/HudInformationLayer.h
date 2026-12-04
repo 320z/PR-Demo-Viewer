@@ -353,6 +353,12 @@ private:
     bool m_demoCamSmoothSel[demoSmoothButtons];
     // DemoCamRollMode: the free camera's roll mode is on (A and D roll; its button is marked).
     bool m_demoCamRollMode;
+    // [CHOSEN, not recovered] The view tools: DemoFog%iSel, fog level i is the chosen one;
+    // DemoSightLine and DemoPlayersThroughWalls, those overlays are on (their buttons are marked).
+    enum { demoFogButtons = demoBar::fogLevels };
+    bool m_demoFogSel[demoFogButtons];
+    bool m_demoSightLine;
+    bool m_demoPlayersThroughWalls;
     void updateDemoProgress(IGameClient* client);
 
 public:

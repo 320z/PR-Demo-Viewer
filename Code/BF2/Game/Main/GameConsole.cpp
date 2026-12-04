@@ -10,6 +10,7 @@
 #include "../IGameClient.h"
 #include "../HudInformationLayer.h"   // [CHOSEN, not recovered] demoProgressFractionAtPointer
 #include "../DemoRecorder/DemoSpectatorCamera.h"   // [CHOSEN, not recovered] setDemoCameraSmoothing
+#include "../DemoRecorder/DemoViewerOverlay.h"     // [CHOSEN, not recovered] the view tools
 #include "../Utility/Vars.h"    // vars.set's receiver - Vars::set(std::string, std::string)
 #include "../../Scene/Object/PlayerManager.h"   // game.radioMessage's sender - the local human
 #if !DEDICATED
@@ -255,6 +256,12 @@ void demoSetCameraSmoothing(int level) { setDemoCameraSmoothing(level); }
 void demoToggleCinematicView() { setDemoCinematicView(!demoCinematicView()); }
 // demo.toggleCameraRoll: the free camera's roll mode (A and D roll instead of moving sideways).
 void demoToggleCameraRoll() { setDemoCameraRollMode(!demoCameraRollMode()); }
+// demo.setFogLevel <0..3>: the map's own fog (0), thinner and farther (1, 2), none (3);
+// demo.toggleSightLine: the followed player's line of sight; demo.togglePlayersThroughWalls: the
+// soldiers drawn through walls in their team's colour (DemoRecorder/DemoViewerOverlay.h).
+void demoSetFogLevel(int level) { setDemoFogLevel(level); }
+void demoToggleSightLine() { setDemoSightLine(!demoSightLine()); }
+void demoTogglePlayersThroughWalls() { setDemoPlayersThroughWalls(!demoPlayersThroughWalls()); }
 #endif
 } // namespace
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(restartDemo, demoRestart, queryGameClient() != 0, kGameConsoleTag)
@@ -278,6 +285,12 @@ BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCinematicView, demoToggleCinematicView,
                                    kGameConsoleTag)
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCameraRoll, demoToggleCameraRoll, queryGameClient() != 0,
                                    kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setFogLevel, demoSetFogLevel, queryGameClient() != 0, int,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleSightLine, demoToggleSightLine, queryGameClient() != 0,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(togglePlayersThroughWalls, demoTogglePlayersThroughWalls,
+                                   queryGameClient() != 0, kGameConsoleTag)
 #endif
 
 // Handed to the console registry by ModuleBF2::init, the way the original registers 0x8AD45A8.

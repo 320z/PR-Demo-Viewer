@@ -3,6 +3,7 @@
 #include "DemoSpectatorCamera.h"
 
 #include "DemoRecorder.h"
+#include "DemoViewerOverlay.h"      // [CHOSEN, not recovered] the viewer's overlay and fog
 #include "../IGame.h"
 #include "../SingletonServer.h"
 #include "../Objects/IObject.h"
@@ -102,6 +103,106 @@ inline float smoothFraction(float tau, float step)
     return tau > 0.0f ? 1.0f - std::exp(-step / tau) : 1.0f;
 }
 
+// [CHOSEN, not recovered] Space in the free camera (focusPlayerInView): the players it considers lie
+// within this angle of the middle of the view; the flight to the follow view takes from
+// focusMinSeconds, plus focusSecondsPerMetre for each metre to go, up to focusMaxSeconds.
+const float focusConeDegrees     = 12.0f;
+const float focusMinSeconds      = 0.6f;
+const float focusSecondsPerMetre = 0.004f;
+const float focusMaxSeconds      = 1.8f;
+// A soldier stands on his position; the view aims at his chest.
+const float focusSoldierHeight   = 1.0f;
+
+// A rotation (the matrix's three rows) as a unit quaternion and back, for the flight's turn.
+struct Quat
+{
+    float x, y, z, w;
+};
+
+Quat quatFromRows(const Mat4& m)
+{
+    const float r00 = m.m[0], r01 = m.m[1], r02 = m.m[2];
+    const float r10 = m.m[4], r11 = m.m[5], r12 = m.m[6];
+    const float r20 = m.m[8], r21 = m.m[9], r22 = m.m[10];
+    const float trace = r00 + r11 + r22;
+    Quat q;
+    if (trace > 0.0f)
+    {
+        const float s = std::sqrt(trace + 1.0f) * 2.0f;
+        q.w = 0.25f * s;
+        q.x = (r21 - r12) / s;
+        q.y = (r02 - r20) / s;
+        q.z = (r10 - r01) / s;
+    }
+    else if (r00 > r11 && r00 > r22)
+    {
+        const float s = std::sqrt(1.0f + r00 - r11 - r22) * 2.0f;
+        q.w = (r21 - r12) / s;
+        q.x = 0.25f * s;
+        q.y = (r01 + r10) / s;
+        q.z = (r02 + r20) / s;
+    }
+    else if (r11 > r22)
+    {
+        const float s = std::sqrt(1.0f + r11 - r00 - r22) * 2.0f;
+        q.w = (r02 - r20) / s;
+        q.x = (r01 + r10) / s;
+        q.y = 0.25f * s;
+        q.z = (r12 + r21) / s;
+    }
+    else
+    {
+        const float s = std::sqrt(1.0f + r22 - r00 - r11) * 2.0f;
+        q.w = (r10 - r01) / s;
+        q.x = (r02 + r20) / s;
+        q.y = (r12 + r21) / s;
+        q.z = 0.25f * s;
+    }
+    return q;
+}
+
+void rowsFromQuat(const Quat& q, Mat4& m)
+{
+    const float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+    const float xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z;
+    const float wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+    m.m[0]  = 1.0f - 2.0f * (yy + zz);
+    m.m[1]  = 2.0f * (xy - wz);
+    m.m[2]  = 2.0f * (xz + wy);
+    m.m[4]  = 2.0f * (xy + wz);
+    m.m[5]  = 1.0f - 2.0f * (xx + zz);
+    m.m[6]  = 2.0f * (yz - wx);
+    m.m[8]  = 2.0f * (xz - wy);
+    m.m[9]  = 2.0f * (yz + wx);
+    m.m[10] = 1.0f - 2.0f * (xx + yy);
+}
+
+Quat slerp(const Quat& a, Quat b, float t)
+{
+    float cosine = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    if (cosine < 0.0f)                      // the shorter way round
+    {
+        b.x = -b.x; b.y = -b.y; b.z = -b.z; b.w = -b.w;
+        cosine = -cosine;
+    }
+    float wa = 1.0f - t;
+    float wb = t;
+    if (cosine < 0.9995f)
+    {
+        const float angle = std::acos(cosine);
+        const float sine = std::sin(angle);
+        wa = std::sin((1.0f - t) * angle) / sine;
+        wb = std::sin(t * angle) / sine;
+    }
+    Quat q = { wa * a.x + wb * b.x, wa * a.y + wb * b.y, wa * a.z + wb * b.z, wa * a.w + wb * b.w };
+    const float length = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    if (length > 1.0e-6f)
+    {
+        q.x /= length; q.y /= length; q.z /= length; q.w /= length;
+    }
+    return q;
+}
+
 } // namespace
 
 int demoCameraSmoothing()
@@ -197,6 +298,10 @@ DemoSpectatorCamera::DemoSpectatorCamera(DemoRecorder* recorder)
     m_smoothOrbitYaw   = 0.0f;
     m_smoothOrbitPitch = 0.0f;
     m_smoothDistance   = 2.0f;
+    m_focusActive      = false;                 // [CHOSEN, not recovered] Space in the free camera
+    m_focusStart       = 0.0;
+    m_focusSeconds     = focusMinSeconds;
+    m_focusFrom        = m_transform;
     m_smoothHeight     = 0.0f;
 }
 
@@ -331,10 +436,10 @@ void DemoSpectatorCamera::handlePlayerInput(const io::PlayerInput& input, float 
         nextCamera();
     if (checkSingleKey(input, io::PIAction, m_keyLatches[1]))
     {
-        if (mappedInput(input, io::PISprint) == 0.0f)
-            nextPlayer();
-        else
+        if (mappedInput(input, io::PISprint) != 0.0f)
             previousPlayer();
+        else if (m_mode != Mode_FreeCamera || !focusPlayerInView())   // [CHOSEN, not recovered]
+            nextPlayer();
     }
     if (checkSingleKey(input, io::PIReload, m_keyLatches[2]))
     {
@@ -412,6 +517,7 @@ void DemoSpectatorCamera::updateSpectateTarget(int direction)
         int id;
     };
 
+    m_focusActive = false;                                        // [CHOSEN, not recovered]
     const int start = getCurrentPlayer() ? m_currentPlayerId : 0;
     candidate_t candidate(direction, start);
     for (int tries = 0; tries < 256; ++tries)
@@ -458,6 +564,11 @@ void DemoSpectatorCamera::getPlaybackMatrixAndFOV(Mat4* out, float* fov, float i
             updateLookAtMatrix();
         else
             m_transform = getFreeCamera()->getTransformation(m_visualTime);
+        if (m_focusActive)                                    // [CHOSEN, not recovered]
+            applyFocusTransition(now);
+        // [CHOSEN, not recovered] the viewer's overlay and fog (DemoViewerOverlay.h).
+        updateDemoViewerOverlay(getCurrentPlayer() ? m_currentPlayerId : -1,
+                                m_mode == Mode_FirstPerson);
     }
     else
     {
@@ -541,6 +652,7 @@ void DemoSpectatorCamera::setMode(Mode mode)
 {
     if (m_mode == Mode_FirstPerson && mode != Mode_FirstPerson)   // [CHOSEN, not recovered]
         leaveFirstPersonCockpit();
+    m_focusActive = false;                                        // [CHOSEN, not recovered]
     m_mode = mode;
     if (mode == Mode_FreeCamera)
     {
@@ -787,6 +899,94 @@ void DemoSpectatorCamera::updateLookAtMatrix()
             + rotation.m[14] + target.z
     };
     calcLookAtMatrix(m_transform, eye, target, up);
+}
+
+// [CHOSEN, not recovered] Space in the free camera (see the header). The candidates are the players
+// updateSpectateTarget would follow: alive, in a vehicle (a soldier on foot is his own). The one
+// nearest the middle of the view wins; the follow view's orbit is set so that its eye lies on the
+// line from the player to the camera, which keeps the flight short and its turn small.
+bool DemoSpectatorCamera::focusPlayerInView()
+{
+    const Vec3 eye = { m_transform.m[12], m_transform.m[13], m_transform.m[14] };
+    float forward[3] = { m_transform.m[8], m_transform.m[9], m_transform.m[10] };
+    normaliseVector(forward);
+
+    const float minCosine = std::cos(focusConeDegrees * 3.14159265f / 180.0f);
+    float bestCosine = minCosine;
+    int best = -1;
+    for (int id = 0; id < 256; ++id)
+    {
+        world::IPlayer* const player = world::playerManager->getPlayerFromId(id);
+        if (!player || !player->getIsAlive() || !player->getVehicle())
+            continue;
+        world::IObject* const root = world::getRootParent(player->getVehicle());
+        const Vec3& position = root->getAbsolutePosition();
+        const float lift = root == player->getDefaultVehicle() ? focusSoldierHeight : 0.0f;
+        float to[3] = { position.x - eye.x, position.y + lift - eye.y, position.z - eye.z };
+        const float distance = std::sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+        if (distance < 0.5f)
+            continue;
+        const float cosine = (to[0] * forward[0] + to[1] * forward[1] + to[2] * forward[2]) / distance;
+        if (cosine > bestCosine)
+        {
+            bestCosine = cosine;
+            best = id;
+        }
+    }
+    if (best < 0)
+        return false;
+
+    leaveFirstPersonCockpit();
+    m_focusFrom = m_transform;
+    setMode(Mode_FollowPlayer);                   // ends any flight; the new one starts below
+    m_currentPlayerId = best;
+
+    // The orbit's eye (updateLookAtMatrix) lies along (cos p cos y, sin p, -cos p sin y) from the
+    // target, for yaw y and pitch p: point it at the camera.
+    world::IPlayer* const player = world::playerManager->getPlayerFromId(best);
+    const Vec3& position = world::getRootParent(player->getVehicle())->getAbsolutePosition();
+    float back[3] = { eye.x - position.x, eye.y - (position.y + m_followHeight), eye.z - position.z };
+    const float distance = std::sqrt(back[0] * back[0] + back[1] * back[1] + back[2] * back[2]);
+    normaliseVector(back);
+    const float toDegrees = 180.0f / 3.14159265f;
+    m_pitch = clampFloat(std::asin(clampFloat(back[1], -1.0f, 1.0f)) * toDegrees, -89.0f, 89.0f);
+    m_yaw   = std::atan2(-back[2], back[0]) * toDegrees;
+
+    float seconds = focusMinSeconds + distance * focusSecondsPerMetre;
+    if (seconds > focusMaxSeconds)
+        seconds = focusMaxSeconds;
+    m_focusSeconds = seconds;
+    m_focusStart   = g_system->getWallClockTime();
+    m_focusActive  = true;
+    return true;
+}
+
+// [CHOSEN, not recovered] Eases m_transform (the follow view, worked out this frame) in from
+// m_focusFrom: the place along a straight line, the turn the shorter way round, both slow at the
+// start and at the end. The follow view moves with its player, so the flight ends on him wherever
+// he went.
+void DemoSpectatorCamera::applyFocusTransition(double now)
+{
+    if (m_mode != Mode_FollowPlayer || !getCurrentPlayer() || m_focusSeconds <= 0.0f)
+    {
+        m_focusActive = false;
+        return;
+    }
+    float t = static_cast<float>((now - m_focusStart) / m_focusSeconds);
+    if (t >= 1.0f)
+    {
+        m_focusActive = false;
+        return;
+    }
+    if (t < 0.0f)
+        t = 0.0f;
+    const float s = t * t * (3.0f - 2.0f * t);
+
+    Mat4 blended = m_transform;
+    rowsFromQuat(slerp(quatFromRows(m_focusFrom), quatFromRows(m_transform), s), blended);
+    for (int i = 12; i < 15; ++i)
+        blended.m[i] = m_focusFrom.m[i] + (m_transform.m[i] - m_focusFrom.m[i]) * s;
+    m_transform = blended;
 }
 
 // [CHOSEN, not recovered] The demo's free camera, driven here (see the header). The moves are

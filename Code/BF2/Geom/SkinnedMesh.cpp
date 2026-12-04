@@ -1552,6 +1552,49 @@ void SkinnedMesh::drawShadowMap(void* caster, unsigned int, unsigned int, unsign
 }
 
 
+// [CHOSEN, not recovered] OpenBF2's demo viewer (see the header). The geometry and the palettes
+// are the ones drawShadowMap binds, every material drawn; the vertex shader takes the object-to-clip
+// matrix and each material's palette (DemoViewerOverlayDraw.cpp).
+void SkinnedMesh::drawDemoOverlay(const Mat4& viewProjection)
+{
+    SkinnedMeshTemplate* const t = m_template;
+    if (!t || !t->m_vertexBuffer || !m_transform)
+        return;
+    updateBonePalettes();
+
+    const unsigned int materials =
+        m_lodMaterials && m_lodMaterials->first
+            ? static_cast<unsigned int>((m_lodMaterials->last - m_lodMaterials->first)
+                                        / kMaterialStride)
+            : 0u;
+    if (!materials)
+        return;
+
+    dx9rend::vertexDeclarationBind(t->m_vertexDeclaration);
+    dx9rend::vertexBufferBindStream(t->m_vertexBuffer, 0);
+    dx9rend::indexBufferBind(t->m_indexBuffer);
+
+    Mat4 objectToClip = Mat4::getIdentity();
+    objectToClip.fullMult(*m_transform, viewProjection);
+    dx9rend::demoOverlaySetObjectToClip(objectToClip.m);
+
+    for (unsigned int i = 0; i < materials && i < kSkinnedMeshPalettes; ++i)
+    {
+        const unsigned char* const material =
+            reinterpret_cast<const unsigned char*>(m_lodMaterials->first) + kMaterialStride * i;
+        dx9rend::demoOverlaySetBones(reinterpret_cast<const float* const*>(m_bonePalettes[i]),
+                                     m_boneCounts[i]);
+        dx9rend::rendererDrawIndexedPrimitive(
+            *reinterpret_cast<const unsigned int*>(material + 0x20),
+            t->m_primitiveType,
+            *reinterpret_cast<const int*>(material + 0x18),
+            0,
+            *reinterpret_cast<const unsigned int*>(material + 0x24),
+            *reinterpret_cast<const unsigned int*>(material + 0x1C));
+    }
+}
+
+
 // Builds material shader-permutation flags, including this frame's shadow-caster state.
 
 unsigned int SkinnedMesh::buildShaderDefineMask(const unsigned char* material, bool alphaPass,
@@ -1670,6 +1713,11 @@ void SkinnedMesh::draw(void*, void*, void*)
     fullInvert(*m_transform, m_matrix60);
 
     updateBonePalettes();
+
+    // [CHOSEN, not recovered] OpenBF2's demo viewer: a soldier shown through walls is noted, as
+    // drawn now, for the pass that draws him again (RendDX9/DemoViewerOverlayDraw.cpp).
+    if (m_fov == -1.0f && m_ownerObject)
+        dx9rend::demoOverlayNoteSkinnedMesh(this, m_ownerObject);
 
     // -- 5. the no-shadow branch, which returns through the common tail
     if (!rendererFlagAt(0x6AB))
