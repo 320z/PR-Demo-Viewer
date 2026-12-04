@@ -9,6 +9,7 @@
 #include "../../../Core/Ids.h"
 #include "../../IGameLogic.h"                     // gameLogic - addPco (+0x194) / removePco (+0x19C)
 #include "../../IGame.h"                          // game->destroyObject (+0xA0) - handleMessage
+#include "../../IGameClient.h"                    // [CHOSEN, not recovered] the demo's first-person player
 #include "../ObjectSpawnerTemplate.h"             // getDistance / getDamageWhenLost - the watchdog
 #include "../GameLogicComp/ArmorGLCompTemplate.h"    // getExplosionRadius - the watchdog's soldier radius
 #include "../../../Scene/Object/PlayerManager.h" // playerManager - the watchdog's soldier scan
@@ -1210,11 +1211,55 @@ void GroundContactSound::updateState()
 // selects the template obstruction and ambient sound, otherwise the live obstruction is cleared;
 // the wind direction is intentionally inverted (zero obstruction starts wind, non-zero stops it).
 // Both engine() calls are retained: retail re-asks the facade before each opaque engine vcall.
+namespace {
+// [CHOSEN, not recovered] During demo playback the player the demo shows in first person hears his
+// vehicle the way the local player does; s_demoListenerPco is the vehicle whose environment the
+// listener has, so a first-person view that comes back to it applies the environment again.
+const PlayerControlObject* s_demoListenerPco = 0;
+
+IPlayer* listenerPlayer()
+{
+    if (IPlayer* const local = playerManager->getLocalHumanPlayer())
+        return local;
+    if (!game || !game->isPlayingDemo())
+        return 0;
+    IGameClient* const client = static_cast<IGameClient*>(game->queryInterface(IID_IGameClient));
+    const int id = client ? client->getDemoFirstPersonPlayerId() : -1;
+    return id >= 0 ? playerManager->getPlayerFromId(id) : 0;
+}
+} // namespace
+
+// [CHOSEN, not recovered] The demo's first-person view taking a vehicle seat: the listener
+// environment the vehicle's tick would apply (handleUpdate), at once - a paused demo runs no tick.
+// The caller passes the seat of a living player, a PlayerControlObject.
+void applyDemoListenerEnvironment(IObject* seat)
+{
+    IPlayerControlObject* const pco = seat
+        ? static_cast<IPlayerControlObject*>(seat->queryInterface(IID_IPlayerControlObject)) : 0;
+    if (!pco)
+        return;
+    PlayerControlObject* const object = static_cast<PlayerControlObject*>(pco);
+    if (object->setListenerEnvironment(true))
+        s_demoListenerPco = object;
+}
+
+// [CHOSEN, not recovered] Puts the listener back outside when the demo's first-person view leaves
+// a vehicle without the vehicle being exited (the view moves on, or a seek rewinds the world).
+void resetDemoListenerEnvironment()
+{
+    if (!s_demoListenerPco)
+        return;
+    s_demoListenerPco = 0;
+    g_bfSound->stopWind();
+    g_bfSound->engine()->setProperty("listener-3d-obstruction", 0.0f);
+    g_bfSound->engine()->setTrigger(static_cast<ISound*>(0));
+}
+
 bool PlayerControlObject::setListenerEnvironment(bool enabled)
 {
     if (!pcoWeakTarget<IPlayer>(m_occupyingPlayer))
         return false;
-    if (pcoWeakTarget<IPlayer>(m_occupyingPlayer) != playerManager->getLocalHumanPlayer())
+    if (pcoWeakTarget<IPlayer>(m_occupyingPlayer) != listenerPlayer())   // [CHOSEN] demo first person
         return false;
 
     void* ambientSound = 0;
@@ -1246,7 +1291,7 @@ void PlayerControlObject::updateAmbientSound()
     if (!pcoWeakTarget<IPlayer>(m_occupyingPlayer))
         return;
     IPlayer* const occupant = pcoWeakTarget<IPlayer>(m_occupyingPlayer);
-    if (occupant != playerManager->getLocalHumanPlayer() || !m_ambientDamagedSoundFromTemplate)
+    if (occupant != listenerPlayer() || !m_ambientDamagedSoundFromTemplate)   // [CHOSEN] demo first person
         return;
 
     IArmorGLComp* const armor = static_cast<IArmorGLComp*>(
@@ -1378,14 +1423,21 @@ void PlayerControlObject::handleUpdate(float deltaTime, unsigned int flags)
             }
         }
         IPlayer* occupant = pcoWeakTarget<IPlayer>(m_occupyingPlayer);
-        if (occupant && occupant == playerManager->getLocalHumanPlayer())
+        if (occupant && occupant == listenerPlayer())           // [CHOSEN] demo first person
         {
             ICameraObject* camera = getActiveCamera();
             if (camera)
             {
                 const int environment = static_cast<int>(camera->getViewMode());   // +0x1C
-                if (environment != _dword278 && setListenerEnvironment(true))
+                // [CHOSEN, not recovered] a demo's first-person view that comes back applies it again
+                const bool demoReturn = !playerManager->getLocalHumanPlayer()
+                                     && s_demoListenerPco != this;
+                if ((environment != _dword278 || demoReturn) && setListenerEnvironment(true))
+                {
                     _dword278 = environment;
+                    if (!playerManager->getLocalHumanPlayer())
+                        s_demoListenerPco = this;
+                }
             }
             if (m_ambientSoundFromTemplate || m_ambientDamagedSoundFromTemplate)
                 updateAmbientSound();

@@ -148,7 +148,7 @@ void HudAmmo::handleEvent(EventCategory category, unsigned int id, EventNode* no
 }
 void HudAmmo::handleGameEvent(unsigned int id, EventNode*, void* data)
 {
-    world::IPlayer* local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* local = hudViewPlayer();
     if (id != 8 || !local) return;
     world::IPlayer* player = world::playerManager->getPlayerFromId(*static_cast<int*>(data));
     if (!player) return;
@@ -160,7 +160,7 @@ void HudAmmo::handleGameEvent(unsigned int id, EventNode*, void* data)
 }
 void HudAmmo::handleHudEvent(unsigned int id, EventNode*, void* data)
 {
-    world::IPlayer* local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* local = hudViewPlayer();
     switch (id) {
     case 2:
         setHudMode(hudManager->getMode());
@@ -186,7 +186,7 @@ void HudAmmo::handleHudEvent(unsigned int id, EventNode*, void* data)
 }
 void HudAmmo::setHudMode(int mode)
 {
-    world::IPlayer* local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* local = hudViewPlayer();
     switch (mode) {
     case 0:
         if (local && local->getIsAlive()) {
@@ -213,7 +213,7 @@ void HudAmmo::setHudMode(int mode)
 // Refreshes the voice-chat indicators.
 void HudAmmo::updateVoipIcons()
 {
-    world::IPlayer* local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* local = hudViewPlayer();
     if (!local) return;                       // nothing is written at all
     if (local->getVoipEnabled()) {
         if (local->getIsMuted()) {
@@ -274,7 +274,7 @@ void HudAmmo::updateCrosshair(world::IObject* object)
     if (!object || !object->m_vehicleHudComponent) return;
     m_field0e8 = static_cast<world::IVehicleHudComp*>(object->m_vehicleHudComponent)->getHudInfo()->showCrossHair;
     if (!m_field0e8) return;
-    world::IPlayer* local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* local = hudViewPlayer();
     if (local) m_field0fc = local->getCrossHairFadeValue();
     m_field0eb = m_field0fc != 0.0f; // fucom parity: unordered is also shown.
 }
@@ -321,7 +321,7 @@ void HudAmmo::updateWeapon(world::IObject* vehicle)
         syncHudMode();                           // the inlined copy at 7A9A3A
         updateSecondaryWeapon(vehicle);
     } else {
-        world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
+        world::IPlayer* const local = hudViewPlayer();
         world::IObjectComponent* const vehicleHud = vehicle->m_vehicleHudComponent; // +0x54
         if (!local || !vehicleHud
             || !static_cast<world::IVehicleHudComp*>(vehicleHud)->getHudInfo()->useChildHud) {
@@ -465,7 +465,7 @@ void HudAmmo::updateBombFuel(world::IWeaponObject* weapon)
 
     world::IObject* const target = weapon->getTargetObject();                      // PE +120
     if (target && static_cast<world::TargetObject*>(target)->getTargetActive()) {
-        world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
+        world::IPlayer* const local = hudViewPlayer();
         if (local) {
             const Mat4& view = local->getVehicle()->getAbsoluteTransformation();   // PE +44, +80
             const Mat4& targetTransform = target->getAbsoluteTransformation();
@@ -489,7 +489,7 @@ void HudAmmo::updateBombFuel(world::IWeaponObject* weapon)
 // Display coordinates are world X, negative world Z, and world Y, truncated to integers.
 void HudAmmo::updateRangeFinder(world::IObject* weaponObject, bool firing)
 {
-    world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();   // PE +30
+    world::IPlayer* const local = hudViewPlayer();   // PE +30
 
     world::IWeaponObject* const weapon = weaponObject
         ? static_cast<world::IWeaponObject*>(
@@ -599,7 +599,7 @@ bool HudAmmo::updatePrimaryWeapon(world::IObject* object)
         if (!weapon) { m_field12d = true; return true; }
 
         if (!hudComp->getHudInfo()->showInfo) {                         // info +0xB4
-            world::IPlayer* const local = playerManager->getLocalHumanPlayer();
+            world::IPlayer* const local = hudViewPlayer();
             if (local) {
                 m_field0a4 = false;
                 hide(!local->getIsCommander());                          // PE IPlayer +110
@@ -918,9 +918,28 @@ latch:
     }
 }
 
+// [CHOSEN, not recovered] OpenBF2 addition: during a demo, hides what the HUD would only estimate
+// for the player shown in first person - ammo and clips, reload, heat, grenade load, fire mode,
+// hit and repair indicators, the kit ability and voice icons. A demo recorded as a spectator
+// carries none of it (owner-only network state, or the client's own simulation of it). The
+// weapon and ammo-type icons and the crosshair come from the weapon itself and stay.
+void HudAmmo::hideUnrecordedForDemo()
+{
+    m_field0ac = m_field0ad = m_field12d = m_field12e = m_field134 = m_field135 = false;  // primary ammo
+    m_field0ae = m_field0af = m_field136 = m_field137 = m_field13e = m_field13f = false;  // secondary ammo
+    m_field0bd = m_field0be = m_field0cd = m_field0ce = false;                             // eternal ammo
+    m_field0bc = m_field0cc = m_field184 = false;                                         // reload times
+    m_field0ed = m_field0ec = m_field12f = m_field138 = false;                            // heat
+    m_field0bf = m_field0c0 = false;                                                      // grenade load
+    m_field0c1 = m_field0cf = m_field18c = false;                                         // fire mode
+    m_field0eb = m_field0ee = false;                                                      // hit, wrench
+    m_field1b0 = m_field1b1 = false;                                                      // kit ability
+    m_field1bc = m_field1c0 = false;                                                      // voice
+}
+
 void HudAmmo::update(float delta)
 {
-    world::IPlayer* local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* local = hudViewPlayer();
     if (local && local->getVehicle() && local->getDefaultVehicle() && local->getIsAlive()
         && !hudManager->isCommanderShown()) {
         updateWeapon(local->getVehicle());
@@ -1110,7 +1129,7 @@ void HudAmmo::updateAbility(float) // 7A9E70; argument consumed, never read
     m_field1b0 = false;
     m_field0ee = false;
     m_field1b1 = false;
-    world::IPlayer* player = playerManager->getLocalHumanPlayer();
+    world::IPlayer* player = hudViewPlayer();
     IObject* kit = player ? hudManager->getPlayerKit(player) : nullptr;
     auto* ability = kit ? static_cast<IAbilityGLComp*>(kit->m_abilityGLComponent) : nullptr;
     IWeaponObject* weapon = nullptr;

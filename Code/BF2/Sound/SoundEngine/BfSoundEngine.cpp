@@ -58,7 +58,17 @@ bool soundFileNameLess(const SoundFile* a, const SoundFile* b)
 }
 
 char s_formatBuffer[2048];      // ds:100464B0
+
+// [CHOSEN, not recovered] Set by the client while a demo seek runs - see playSample.
+bool s_demoSeekQuiet = false;
 } // namespace
+
+// [CHOSEN, not recovered] OpenBF2 addition, not in the retail image: the client resolves it by name
+// and does without it when it is missing (BF2Audio.def).
+extern "C" void openbf2SetDemoSeekQuiet(int quiet)
+{
+    s_demoSeekQuiet = quiet != 0;
+}
 
 // The TU's globals
 ISoundTrace*     g_soundTrace          = 0;               // ds:10046454
@@ -732,6 +742,13 @@ Sample* BfSoundEngine::playSample(Sound* sound, int index, const Vec3* position)
         return 0;
     if (shouldCull(sound, position))
         return 0;
+    // [CHOSEN, not recovered] A demo seek runs minutes of the round in a few frames, and the samples
+    // its ticks start are only scheduled by the next update - which the seek's light steps skip - so
+    // they would all start together when it ends. While it runs, a sample that ends by itself (a
+    // finite loop count: shots, explosions) is dropped, as shouldCull drops one; a looping one
+    // (engines, ambient) is kept, since nothing would start it again.
+    if (s_demoSeekQuiet && sound->getLoopOverride() != 0)
+        return 0;
     Sample*  holder = 0;
     Sample** made   = m_activeProvider->createSample(&holder, sound->getTemplateImpl(), index, position);
     Sample*  sample = *made;
@@ -763,7 +780,7 @@ bool BfSoundEngine::stopSample(Sample* s, bool force)
     {
         if (m_newSamples[i] && m_newSamples[i] == s)
         {
-            if (!force)
+            if (!force && !s_demoSeekQuiet)          // [CHOSEN] a seek drops it now - see playSample
             {
                 m_stopRequests.push_back(m_newSamples[i]);
                 return true;
@@ -797,7 +814,7 @@ void BfSoundEngine::stopSound(Sound* sound, bool force)
         Sample* s = m_newSamples[i];
         if (s && s->m_sound == sound)
         {
-            if (!force)
+            if (!force && !s_demoSeekQuiet)          // [CHOSEN] a seek drops it now - see playSample
             {
                 m_stopRequests.push_back(m_newSamples[i]);
             }

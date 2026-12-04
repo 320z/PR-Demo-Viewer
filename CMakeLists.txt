@@ -298,6 +298,8 @@ set(bf2_client_only_sources
     "${BF2_ROOT}/Menu/Bf2MenuMapNode.cpp"     # native map storage and bounded helpers, unpublished
     "${BF2_ROOT}/Menu/HudBlinker.cpp"       # inferred path; recovered HUD blink controller and owner
     "${BF2_ROOT}/Menu/Bf2HudBuilder.cpp"    # attested path; split-node commands and lifetime
+    "${BF2_ROOT}/Menu/DemoViewerHud.cpp"    # [CHOSEN] OpenBF2 demo viewer: its HUD content
+    "${BF2_ROOT}/Menu/DemoViewerHudFiles.cpp"    # [CHOSEN] OpenBF2 demo viewer: the bar's script and textures
     "${BF2_ROOT}/Menu/Bf2SplitNode.cpp"
     "${BF2_ROOT}/Menu/Bf2TransformNode.cpp" # inferred path; constructible base of the HUD map node
     "${BF2_ROOT}/Menu/Bf2CullNode.cpp"
@@ -1637,6 +1639,9 @@ target_link_options(bf2_client PRIVATE
     /NODEFAULTLIB:python23.lib
     "/MAP:${BF2_CLIENT_OUTPUT_DIR}/BF2.map"
     /IGNORE:4006,4088,4098
+    # [CHOSEN, not recovered] Large-address-aware; the retail BF2.exe is not. Large mod maps do not
+    # fit in a 2 GB address space, which shows as slow play, corrupted textures and crashes.
+    /LARGEADDRESSAWARE
 )
 
 set_property(TARGET bf2_client_objects PROPERTY FOLDER "BF2")
@@ -1866,6 +1871,7 @@ if(BUILD_TESTING AND MSVC)
         "${BF2_STUB_ROOT}/demo_playback_read.cpp"
         "${BF2_ROOT}/Game/DemoRecorder/DemoRecorder.cpp"
         "${BF2_ROOT}/Game/DemoRecorder/DemoSpectatorCamera.cpp"
+        "${BF2_ROOT}/Game/DemoRecorder/DemoTimeline.cpp"
         "${BF2_ROOT}/Game/DemoRecorder/DemoHeader.cpp"
         "${BF2_ROOT}/Game/DemoRecorder/DemoConfig.cpp"
         "${BF2_ROOT}/Game/Utility/Vars.cpp"

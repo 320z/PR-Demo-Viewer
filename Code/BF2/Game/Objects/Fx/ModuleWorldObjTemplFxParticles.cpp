@@ -114,6 +114,9 @@ BF2_CONSOLE_PROPERTY(sizeGraph, Vec4, activeParticleSpriteBase(), setSizeGraph, 
 BF2_CONSOLE_PROPERTY(randomSize, float, activeParticleSpriteBase(), setRandomSize, getRandomSize, kParticleConsoleTag)
 BF2_CONSOLE_PROPERTY(randomIntensity, float, activeParticleSpriteBase(), setRandomIntensity, getRandomIntensity, kParticleConsoleTag)
 BF2_CONSOLE_PROPERTY(alphaCull, float, activeParticleSpriteBase(), setAlphaCull, getAlphaCull, kParticleConsoleTag)
+// lightAffectionFactor: effects such as lights, flares and muzzle sprites set 0 to stay unlit by
+// scene lights.
+BF2_CONSOLE_PROPERTY(lightAffectionFactor, float, activeParticleSpriteBase(), setLightAffectionFactor, getLightAffectionFactor, kParticleConsoleTag)
 
 // Ordinary sprites have their own retail overloads and descriptor-tail slots.
 // ELF ConsoleClass312/313 (86F8C60/86F9310); client PE 56A591/56A70E.

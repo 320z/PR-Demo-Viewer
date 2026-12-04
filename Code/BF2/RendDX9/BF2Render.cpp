@@ -454,7 +454,9 @@ private:
     // overlap above went unnoticed.
     double       m_frameStartTime;       // +0x8A0
     double       m_frameWallTime;        // +0x8A8
-    char         m_tail2b[0x8E0 - 0x8B0];// +0x8B0 .. +0x8DF   [FRONTIER] unread
+    // +0x8B0 / +0x8B4 / +0x8B8: the global static / bundled / skinned mesh lod-distance scales
+    // (ctor 1.0, renderer.global*LodDistanceScale); the rest [FRONTIER] unread.
+    char         m_tail2b[0x8E0 - 0x8B0];// +0x8B0 .. +0x8DF
 };
 
 static_assert(sizeof(Renderer) == 0x8E0,
@@ -847,6 +849,17 @@ Renderer::Renderer()
     // Carved out of m_tail2b, so they need their own zeroing - see the note beside m_objectDrawer.
     m_frameStartTime = 0.0; m_frameWallTime = 0.0;
     for (unsigned int i = 0; i < sizeof(m_tail2b); ++i) m_tail2b[i] = 0;
+    // The three global lod-distance scales (renderer.globalStaticMeshLodDistanceScale /
+    // globalBundleMeshLodDistanceScale / globalSkinnedMeshLodDistanceScale) start at 1.0: the
+    // 1.50 repack's constructor (0x1002DC40) stores 0x3F800000 to +0x8B0 / +0x8B4 / +0x8B8 and 0 to
+    // +0x8BC. Zeroed, every StaticMesh / BundledMesh / SkinnedMesh outside its own radius picked
+    // its last lod, since the switch test is scale * distance < view distance.
+    {
+        const float one = 1.0f;
+        std::memcpy(m_tail2b + 0x00, &one, sizeof(one));     // +0x8B0 static meshes
+        std::memcpy(m_tail2b + 0x04, &one, sizeof(one));     // +0x8B4 bundled meshes
+        std::memcpy(m_tail2b + 0x08, &one, sizeof(one));     // +0x8B8 skinned meshes
+    }
 
     // Base construction creates the D3D device before initialize().
     constructD3DHalf(this);
@@ -2818,6 +2831,21 @@ int rendererGetBundledMeshLod()
     return *reinterpret_cast<const int*>(static_cast<unsigned char*>(g_rendererBase) + 2016);
 }
 
+// renderer.globalStaticMeshLodDistanceScale / globalBundleMeshLodDistanceScale /
+// globalSkinnedMeshLodDistanceScale (1.50 repack ctors 0x1005ABC0 / 0x1005AD60 / 0x1005AF00,
+// executors 0x1005AD10 / 0x1005AEB0 / 0x1005B050): plain float stores into the Renderer's +0x8B0 /
+// +0x8B4 / +0x8B8, the factors StaticMesh / BundledMesh / SkinnedMesh lod selection multiply every
+// switch distance by (next to the +0x84C one). Active while g_Renderer exists.
+float rendererGetLodDistanceScale(unsigned int byteOffset)
+{
+    return *reinterpret_cast<const float*>(reinterpret_cast<const unsigned char*>(g_Renderer) + byteOffset);
+}
+
+void rendererSetLodDistanceScale(unsigned int byteOffset, float value)
+{
+    *reinterpret_cast<float*>(reinterpret_cast<unsigned char*>(g_Renderer) + byteOffset) = value;
+}
+
 // renderer.drawHud (ctor 0x1005CB70, arms 0x1005CCC0): the byte the HudManager paint call and
 // hudManagerFramePrep's hudSetPaint read; the SET arm stores the parsed bool unchanged.
 bool rendererGetDrawHud()
@@ -2828,6 +2856,20 @@ bool rendererGetDrawHud()
 void rendererSetDrawHud(bool on)
 {
     static_cast<unsigned char*>(g_rendererBase)[1713] = on;
+}
+
+// renderer.drawNametags - 1.50 repack RendDX9.dll: ctor 0x10055940, arms 0x10055A90
+// over the renderer byte +0x6A8, the one the frame tests before NametagManager::draw (the same
+// image puts drawHud's ctor and arms at 0x1005D260 / 0x1005D3B0). The SET arm stores the parsed
+// bool unchanged.
+bool rendererGetDrawNametags()
+{
+    return static_cast<const unsigned char*>(g_rendererBase)[1704] != 0;
+}
+
+void rendererSetDrawNametags(bool on)
+{
+    static_cast<unsigned char*>(g_rendererBase)[1704] = on;
 }
 
 void rendererCaptureHemiState(HemiRenderState& state)

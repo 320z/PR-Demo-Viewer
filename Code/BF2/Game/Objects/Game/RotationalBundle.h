@@ -48,6 +48,9 @@ public:
     // first refusal for a bundle at rest. The void declaration was wrong.
     bool goToSleep(float);
     void applyRotation(const Vec3& rotation);
+    // [CHOSEN, not recovered] Demo playback: the placement handleUpdate makes on a bundle's first
+    // update (m_byte188), run now. See the .cpp.
+    void applyPendingFirstRotation();
     // Updates the selected axis (0, 1 or 2) over deltaTime and clips it to the template limits.
     // The default old model treats automatic-reset input as position; other input drives angular speed.
     void calculateAndClipAngle(const RotationalBundleTemplate*, int axis, float deltaTime);

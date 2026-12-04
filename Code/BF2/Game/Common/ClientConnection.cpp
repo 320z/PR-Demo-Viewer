@@ -32,6 +32,10 @@ extern System* g_system;                         // ds:0x8AC0D20 - the getExactT
 // [PLATFORM] glibc `finite()` vs MSVC `_finite()`. One name for the one test the ELF makes.
 namespace { inline bool bf2IsFinite(double v) { return v == v && v * 0.0 == 0.0; } }
 
+// [CHOSEN, not recovered] Set by GameClient while a demo checkpoint restore replays the stream's
+// setup frames - see processReceivedPacket.
+bool g_demoCheckpointSetupFilter = false;
+
 namespace {
 
 inline DataBlockManager* newDataBlockManager(GameEventManager* events, bool rec)
@@ -422,6 +426,15 @@ bool ClientConnection::processReceivedPacket(io::BitStream* stream)
         GameEvent* const event = m_gameEventManager->getNextRcvdEvent();         // vslot +0x40
         if (!event)
             break;
+
+        // [CHOSEN, not recovered] A demo checkpoint restore replays the stream's setup frames for
+        // the level and settings only; the players they announce are those of the demo start, and
+        // the checkpoint brings its own. GECreatePlayer = 5 (Game.cpp's registry).
+        if (g_demoCheckpointSetupFilter && event->getType() == 5)
+        {
+            event->release();
+            continue;
+        }
 
         event->logInfo(false, m_connectionId);           // vslot - the connection id, not a ping
         if (m_executeServer)

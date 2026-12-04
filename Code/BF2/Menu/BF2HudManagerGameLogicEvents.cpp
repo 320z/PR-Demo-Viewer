@@ -296,7 +296,11 @@ void BF2HudManager::handleGameLogicEvent(unsigned int id, EventNode*, void* data
             if (m_field324 != 4) {
                 resetHudState();
                 IPlayer* local = playerManager->getLocalHumanPlayer();
-                if (!local || !local->getIsAlive()) setMode(1, true);
+                // [CHOSEN, not recovered] A playing demo has no spawn screen to open (its input
+                // filter holds mode 0 or a demo rose), and a seek that rewinds replays this event:
+                // opening mode 1 then closed the demo controls rose that started the seek.
+                if ((!local || !local->getIsAlive()) && !(game && game->isPlayingDemo()))
+                    setMode(1, true);
             }
             clearConnectionMessage();
         }

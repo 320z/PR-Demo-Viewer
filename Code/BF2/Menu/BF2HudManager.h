@@ -54,6 +54,10 @@ class HudMessages;
 // [INFERRED] record name; complete7B0AF0 walks12-byte values and decrements+8.
 struct HudPendingRequest { int squad, type; float remaining; };
 
+// [CHOSEN, not recovered] The player the HUD shows: the local human player or, during demo playback,
+// the player the demo camera shows in first person (IGameClient::getDemoFirstPersonPlayerId).
+world::IPlayer* hudViewPlayer();
+
 class BF2HudManager : public io::IInputFilter, public IEventListener
 {
 public:

@@ -205,6 +205,8 @@ public:
     float getYawRecoil();
     float getPitchRecoil();
     void  setCharacterMode(int mode);
+    void  warmUpFirstPersonAnimations();             // [CHOSEN, not recovered] demo playback
+    void  refreshDemoView();                         // [CHOSEN, not recovered] demo playback
     float getSoldierSpeed(int speedState) const;
     void  resetWeaponAnimations();
     // returns bool, not void - the ELF materialises `mov eax, 1` after the
@@ -258,6 +260,15 @@ public:
     // Finds and caches the ridden vehicle's IK attachment, returning its template component or null.
     // Requires a live used vehicle. The Kinamatic spelling is part of the original symbol name.
     IObjectTemplateComponent* findInverseKinamaticObject();
+
+    // [CHOSEN, not recovered] Demo checkpoints. A dead body lies where its ragdoll took it, and the
+    // ragdoll is client-side: it is not in the network state. demoBodyPosition gives a ragdoll's
+    // centre for the checkpoint; demoRestartDeath, after a restore, consumes the die latch the
+    // restored hit points armed and starts the death again - optionally from that centre - since
+    // an unoccupied or waiting body never gets the update that would.
+    bool demoBodyPosition(Vec3& out) const;
+    void demoRestartDeath(const Vec3* position);
+
 
 private:
     // Fields without identified roles retain offset-based names.

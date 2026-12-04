@@ -1703,6 +1703,14 @@ void SoldierNetworkable::predict(float now)
             position.x = step.x * fraction + newest->absoluteTrans.x;
             position.y = step.y * fraction + newest->absoluteTrans.y;
             position.z = step.z * fraction + newest->absoluteTrans.z;
+            // [CHOSEN, not recovered] The soldier a playing demo shows in first person (character
+            // mode 0 - a predicted soldier is otherwise always a remote, third-person one) keeps
+            // the newest record's height. Demo playback pins interpolation to 0 and extrapolation
+            // to 500 ms, and a soldier standing or lying still sends a record every half second or
+            // so, carrying a small resting vertical speed: extrapolated, he sinks into the ground
+            // and pops back on the next record, which his first-person camera shows as a landing.
+            if (soldier->m_characterMode == 0)
+                position.y = newest->absoluteTrans.y;
             if (!soldier->m_ragDoll)
                 predict_setSoldierTransformation(soldier, identityAt(position));
             m_dword10 = 1;

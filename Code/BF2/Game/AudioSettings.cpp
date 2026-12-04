@@ -13,6 +13,29 @@
 #include <sstream>
 
 namespace dice { namespace hfe {
+
+// [CHOSEN, not recovered] Demo seeks: BF2Audio.dll's OpenBF2 export openbf2SetDemoSeekQuiet
+// (BfSoundEngine.cpp), looked up once; a DLL without it (the retail one) is left alone.
+void setDemoSeekQuietSounds(bool quiet)
+{
+    typedef void (*SetQuiet)(int);
+    static bool     looked = false;
+    static SetQuiet setQuiet = 0;
+    static bool     current = false;
+    if (!looked)
+    {
+        HMODULE const audio = GetModuleHandleA("BF2Audio.dll");
+        if (!audio)
+            return;                              // not loaded yet - look again next time
+        looked = true;
+        setQuiet = reinterpret_cast<SetQuiet>(GetProcAddress(audio, "openbf2SetDemoSeekQuiet"));
+    }
+    if (!setQuiet || quiet == current)
+        return;
+    current = quiet;
+    setQuiet(quiet ? 1 : 0);
+}
+
 namespace {
 //: preserve the legacy 32-bit API, unsigned overflow before the shift,
 // rounding to the next four megabytes, and the actual C++ exception fallback.

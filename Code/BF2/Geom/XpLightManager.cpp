@@ -1133,7 +1133,7 @@ bool shadowCasterPredicateBody(world::IObject* object, unsigned char accept)
     if (!root)
         return true;
     world::IPlayer* const player =
-        reinterpret_cast<world::PlayerManager*>(playerManager)->getLocalHumanPlayer();   // +0x30
+        reinterpret_cast<world::PlayerManager*>(playerManager)->getViewPlayer();   // [CHOSEN]
     if (!player)
         return true;
     if (!player->hasFirstPersonView())                                            // PE +0x184
@@ -2185,7 +2185,7 @@ void spotQueryObjects(const Frustum& frustum, vc71::vector_layout& destination)
 bool localControlledObject(world::IObject*& controlled)
 {
     world::IPlayer* const player =
-        reinterpret_cast<world::PlayerManager*>(playerManager)->getLocalHumanPlayer();
+        reinterpret_cast<world::PlayerManager*>(playerManager)->getViewPlayer();
     if (!player)
     {
         controlled = 0;
@@ -3189,7 +3189,7 @@ inline world::IObject* objectParent(world::IObject* object)
 
 inline void* localHumanPlayerRaw()
 {
-    return reinterpret_cast<world::PlayerManager*>(playerManager)->getLocalHumanPlayer();
+    return reinterpret_cast<world::PlayerManager*>(playerManager)->getViewPlayer();
 }
 
 inline world::IObject* playerVehicleRaw(void* player)
@@ -3920,7 +3920,11 @@ Mat4 calculateDirectionalShadowMatrix(void* manager)
     projective.m[10] = 1.0f
         / (((receiverBounds.maximum.z - receiverBounds.minimum.z)
            / (fittedBounds.maximum.y - fittedBounds.minimum.y)) * maximumSlope);
-    projective.m[14] = -(p * q / denominator);
+    // Row 3, column 0: the x translation of the trapezoid's perspective (repack RendDX9 0x101628A0,
+    // the matrix at [ebp-0x1B4]: its m12 word is [ebp-0x184]). It was carried into m14, the z
+    // translation, which pushed every caster's depth below 0 and its x onto the map's edge, so
+    // nothing reached the shadow map.
+    projective.m[12] = -(p * q / denominator);
     fitted = multiplyShadowMatrices(fitted, projective);
     Mat4 remap = Mat4::getIdentity();
     remap.m[0] = 2.0f;

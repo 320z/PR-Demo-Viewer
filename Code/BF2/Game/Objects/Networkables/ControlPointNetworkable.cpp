@@ -6,6 +6,7 @@
 
 #include "../Game/ControlPoint.h"
 #include "../IObject.h"
+#include "../../DemoRecorder/DemoTimeline.h"   // [CHOSEN, not recovered] the demo bar's markers
 #include "../../../IO/BitStream.h"
 #include "../../../Core/Debug.h"
 #include "../../../Core/Ids.h"
@@ -248,6 +249,10 @@ void ControlPointNetworkable::setNetUpdate(io::BitStream& stream, float /*update
     }
     m_stats.m_readBits += static_cast<int>(stream.getBitPosition() - m_updateStartBitPos);
 
+    // [CHOSEN, not recovered] The demo timeline sees every update (the first one is the starting
+    // owner) and, from the owner before it, the captures and neutralisations.
+    const int ownerBefore = (mask & 0x01) ? m_controlPoint->getTeam() : -2;
+
     if (mask)
     {
         world::ControlPoint* cp = m_controlPoint;
@@ -264,6 +269,8 @@ void ControlPointNetworkable::setNetUpdate(io::BitStream& stream, float /*update
         if (mask & 0x40) cp->setCapturingState(rec.capturingState);              // vcall +0x1C4
         cp->updateFlagPosition();                                                // direct call
     }
+    demoTimelineControlPoint(static_cast<world::IObject*>(m_controlPoint), ownerBefore,
+                             m_controlPoint->getTeam());                         // [CHOSEN]
 }
 
 // / 59 B / 5 B.

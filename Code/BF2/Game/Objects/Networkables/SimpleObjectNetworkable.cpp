@@ -14,6 +14,7 @@
 #include "../Game/SupplyObject.h"                    // setNetUpdate's supply-landing apply
 #include "../Game/Parachute.h"                       // native trigger-message snapshot
 #include "../GameLogicComp/IArmorGLComp.h"           // the hit-points channel's four armor calls
+#include "../../DemoRecorder/DemoTimeline.h"         // [CHOSEN, not recovered] the demo bar's markers
 #include "../../../Scene/Object/ObjectTypes/Game/IPlayerControlObject.h"
 #include "../../../IO/BitStream.h"
 #include "../../../IO/Network/NetworkManager.h"      // StatePrecisionFull, the times, byte5C
@@ -893,8 +894,12 @@ void SimpleObjectNetworkable::setNetUpdate(io::BitStream& stream, float updateTi
     // apply, part 3: armor / replication byte / supply, ungated
     if (armor)
     {
+        // [CHOSEN, not recovered] The demo timeline sees every update (the first one is the
+        // starting state) and the vehicles these hit points destroy.
+        const bool wasDestroyed = armor->isDestroyed();
         if (mask & 0x10)
             armor->setHitPoints(static_cast<float>(rec.hitPoints));              // cvtsi2ss
+        demoTimelineArmor(m_object, wasDestroyed, armor->isDestroyed());
     }
     if (mask & 0x400)
     {

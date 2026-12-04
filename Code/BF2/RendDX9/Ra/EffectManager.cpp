@@ -1741,8 +1741,28 @@ void* EffectManager::compileEffect(const vc71::string& name, int unused, void** 
     if (g_Renderer && static_cast<IRenderer*>(g_Renderer)->isExpansionPack())
         modPath = "mods/xpack";
 
+    // [CHOSEN, not recovered] The cache folder follows the running mod. Retail keeps every mod's
+    // compiled shaders under mods/bf2 (or mods/xpack), and a cache file newer than its source is
+    // reused as is; the generated Ra shaders depend on the mod's content, so one mod's cache drew
+    // another mod's terrain and water wrong. Another mod gets its own
+    // @HOME@/<mod directory>/cache (with /xpack before it for the expansion pack's shaders); the
+    // shader sources are unchanged.
+    vc71::string cacheRoot(modPath.c_str());
+    {
+        vc71::string modDirectory;
+        readStringSettingDefault("GSModDirectory", "", modDirectory);
+        if (modDirectory.size() != 0
+            && ::_stricmp(modDirectory.c_str(), "mods/bf2") != 0
+            && ::_stricmp(modDirectory.c_str(), "mods/xpack") != 0)
+        {
+            cacheRoot = modDirectory.c_str();
+            if (::_stricmp(modPath.c_str(), "mods/xpack") == 0)
+                cacheRoot += "/xpack";
+        }
+    }
+
     vc71::string cachePath("@HOME@/");
-    cachePath += modPath;
+    cachePath += cacheRoot;
     cachePath += "/cache/";
     {
         char suffix[64];

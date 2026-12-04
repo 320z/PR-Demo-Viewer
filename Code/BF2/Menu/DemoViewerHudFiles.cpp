@@ -1,0 +1,674 @@
+// [CHOSEN, not recovered] OpenBF2's demo viewer: the progress bar's HUD files (see the header).
+//
+// The bar is a strip along the bottom of the 800x600 HUD, shown while the demo controls (Q) are
+// open: -10 s, pause/play and +10 s with the time after them, the playback speeds 0.25x to 8x, each
+// team's tickets, a row of camera controls (the cinematic camera's smoothing 0 to 3, the free
+// camera's roll mode, the cinematic view), and five lanes over one track - captures, vehicles lost,
+// the match's deaths, and the followed player's deaths and kills. A click on the lanes seeks there.
+// HudInformationLayer drives it through HUD variables (Demo...); both place it by
+// Game/DemoProgressBarLayout.h.
+//
+// The files are content, made the way a game's own HUD files are: the script is plain HUD builder
+// commands and the textures are plain DDS files, drawn here pixel by pixel. To ship them as game
+// content, write each one to its archive under its name without the mount point (Menu/).
+
+#include "DemoViewerHudFiles.h"
+
+#include "../Game/DemoProgressBarLayout.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+
+namespace dice {
+namespace hfe {
+namespace hud {
+
+const char* const demoProgressScriptName = "Menu/HUD/HudSetup/Communication/HudElementsDemoProgress.con";
+// The HUD's last layer (the spawn screen's map buttons are all it has), painted after the rest: the
+// bar covers the corner areas (health, stamina, squad) like the rest of the HUD.
+const char* const demoProgressParentNode = "TopLayerHud";
+
+namespace {
+
+using demoBar::Rect;
+
+const char textureFolder[] = "Menu/HUD/Texture/Ingame/DemoProgress/";
+const char textureName[] = "Ingame/DemoProgress/";    // the HUD's texture names start under HUD/Texture/
+const char font[] = "Fonts/commRoseFontLocalBold_9.dif";
+// setTextNodeStyle's alignment.
+enum Align { Centre = 0, Right = 1, Left = 2 };
+
+struct Rgb { int r, g, b; };
+const Rgb beige = { 211, 210, 179 };    // the HUD's text and bar colour
+const Rgb light = { 239, 237, 212 };    // the demo labels' colour
+const Rgb black = { 0, 0, 0 };
+const Rgb white = { 255, 255, 255 };
+const char lightColor[] = "0.937 0.929 0.831";
+const char greyColor[] = "0.70 0.70 0.64";
+const char deathRedColor[] = "1.0 0.47 0.41";
+
+// ---- drawing ----
+
+struct Pixel { int r, g, b, a; };
+typedef std::vector<std::vector<double> > Coverage;    // rows of 0..1
+typedef std::vector<std::vector<Pixel> > Image;        // rows of RGBA, 0..255
+
+// To the nearest integer, a half to the even one.
+int roundHalfEven(double v)
+{
+    const double low = std::floor(v);
+    const double rest = v - low;
+    const int n = static_cast<int>(low);
+    if (rest > 0.5)
+        return n + 1;
+    if (rest < 0.5)
+        return n;
+    return n % 2 == 0 ? n : n + 1;
+}
+
+// How much of each pixel a w x h box with rounded corners covers, shrunk by inset on every side:
+// the signed distance to its edge, antialiased over one pixel.
+Coverage roundedBox(int w, int h, double radius, double inset = 0.0)
+{
+    const double cx = w / 2.0, cy = h / 2.0;
+    const double hx = cx - inset, hy = cy - inset;
+    const double r = std::max(radius - inset, 0.0);
+    Coverage coverage(h, std::vector<double>(w));
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const double px = std::fabs(x + 0.5 - cx), py = std::fabs(y + 0.5 - cy);
+            const double qx = px - (hx - r), qy = py - (hy - r);
+            const double ox = std::max(qx, 0.0), oy = std::max(qy, 0.0);
+            const double outside = std::sqrt(ox * ox + oy * oy);
+            const double d = outside + std::min(std::max(qx, qy), 0.0) - r;
+            coverage[y][x] = std::min(std::max(0.5 - d, 0.0), 1.0);
+        }
+    }
+    return coverage;
+}
+
+Coverage full(int w, int h)
+{
+    return Coverage(h, std::vector<double>(w, 1.0));
+}
+
+Image layer(const Coverage& coverage, Rgb rgb, int alpha)
+{
+    Image image(coverage.size());
+    for (std::size_t y = 0; y < coverage.size(); ++y)
+        for (std::size_t x = 0; x < coverage[y].size(); ++x) {
+            const Pixel pixel = { rgb.r, rgb.g, rgb.b, roundHalfEven(coverage[y][x] * alpha) };
+            image[y].push_back(pixel);
+        }
+    return image;
+}
+
+// top drawn over bottom.
+Image over(const Image& top, const Image& bottom)
+{
+    Image image(top.size());
+    for (std::size_t y = 0; y < top.size(); ++y) {
+        for (std::size_t x = 0; x < top[y].size(); ++x) {
+            const Pixel& t = top[y][x];
+            const Pixel& b = bottom[y][x];
+            const double fa = t.a / 255.0, ba = b.a / 255.0;
+            const double oa = fa + ba * (1 - fa);
+            Pixel pixel = { 0, 0, 0, 0 };
+            if (oa > 0) {
+                pixel.r = roundHalfEven((t.r * fa + b.r * ba * (1 - fa)) / oa);
+                pixel.g = roundHalfEven((t.g * fa + b.g * ba * (1 - fa)) / oa);
+                pixel.b = roundHalfEven((t.b * fa + b.b * ba * (1 - fa)) / oa);
+                pixel.a = roundHalfEven(oa * 255);
+            }
+            image[y].push_back(pixel);
+        }
+    }
+    return image;
+}
+
+// A rounded box's border, width wide, and what lies inside it.
+void ring(int w, int h, double radius, double width, Coverage& border, Coverage& inner)
+{
+    const Coverage outer = roundedBox(w, h, radius);
+    inner = roundedBox(w, h, radius, width);
+    border = outer;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            border[y][x] = std::max(outer[y][x] - inner[y][x], 0.0);
+}
+
+Image panelImage()
+{
+    const int w = demoBar::panel.w, h = demoBar::panel.h;
+    Coverage line(h, std::vector<double>(w, 0.0));
+    line[0].assign(w, 1.0);
+    return over(layer(line, light, 90), layer(full(w, h), black, 175));
+}
+
+Image buttonImage(int w, int h, bool hover)
+{
+    Coverage border, inner;
+    ring(w, h, 3, 1.0, border, inner);
+    const Rgb dark = { 26, 28, 30 };
+    const Rgb lit = { 70, 74, 70 };
+    if (hover)
+        return over(layer(border, light, 200), layer(inner, lit, 235));
+    return over(layer(border, beige, 80), layer(inner, dark, 215));
+}
+
+Image selectedImage(int w, int h)
+{
+    Coverage border, inner;
+    ring(w, h, 3, 1.5, border, inner);
+    return over(layer(border, light, 240), layer(inner, beige, 55));
+}
+
+Image tipImage()
+{
+    Coverage border, inner;
+    ring(demoBar::tipW, demoBar::tipH, 3, 1.0, border, inner);
+    return over(layer(border, beige, 150), layer(inner, black, 215));
+}
+
+Image descriptionBoxImage(int lines)
+{
+    Coverage border, inner;
+    ring(demoBar::descW, demoBar::descLineH * lines, 4, 1.0, border, inner);
+    return over(layer(border, beige, 110), layer(inner, black, 200));
+}
+
+// '#' drawn, '.' clear.
+Image icon(const char* const* rows, int count, Rgb rgb)
+{
+    Coverage coverage(count);
+    for (int y = 0; y < count; ++y)
+        for (const char* c = rows[y]; *c; ++c)
+            coverage[y].push_back(*c == '#' ? 1.0 : 0.0);
+    return layer(coverage, rgb, 255);
+}
+
+#define DEMO_ICON(rows, rgb) icon(rows, static_cast<int>(sizeof(rows) / sizeof(rows[0])), rgb)
+
+// The lanes' icons, 12 x 11, white: the node colour tints them.
+const char* const flagRows[] = {
+    "............",
+    ".#..........",
+    ".########...",
+    ".#########..",
+    ".########...",
+    ".#######....",
+    ".#..........",
+    ".#..........",
+    ".#..........",
+    ".#..........",
+    "............" };
+const char* const vehicleRows[] = {
+    "............",
+    "............",
+    "....####....",
+    "...#########",
+    "...#####....",
+    ".##########.",
+    "############",
+    "############",
+    ".#.#.#.#.#..",
+    "............",
+    "............" };
+const char* const deathRows[] = {
+    "............",
+    "...######...",
+    "..########..",
+    ".##..##..##.",
+    ".##..##..##.",
+    ".##########.",
+    "..###..###..",
+    "...######...",
+    "...#.##.#...",
+    "............",
+    "............" };
+const char* const killRows[] = {
+    ".....##.....",
+    ".....##.....",
+    "...######...",
+    "..#..##..#..",
+    "####....####",
+    "####....####",
+    "..#..##..#..",
+    "...######...",
+    ".....##.....",
+    ".....##.....",
+    "............" };
+// A generic rifle, muzzle to the right (towards the victim), 16 x 8.
+const char* const weaponRows[] = {
+    "................",
+    "........#.......",
+    "################",
+    "###########.....",
+    "##...#.##.......",
+    "#....#.##.......",
+    ".......##.......",
+    "................" };
+const char* const pauseRows[] = {
+    "..........",
+    "..##..##..",
+    "..##..##..",
+    "..##..##..",
+    "..##..##..",
+    "..##..##..",
+    "..##..##..",
+    "..##..##..",
+    "..##..##..",
+    ".........." };
+const char* const playRows[] = {
+    "..........",
+    "..#.......",
+    "..###.....",
+    "..#####...",
+    "..#######.",
+    "..#######.",
+    "..#####...",
+    "..###.....",
+    "..#.......",
+    ".........." };
+// The cinematic view: a clapperboard, 14 x 10.
+const char* const cinemaRows[] = {
+    "##..##..##..##",
+    "##############",
+    "..............",
+    "##############",
+    "#............#",
+    "#............#",
+    "#............#",
+    "#............#",
+    "##############",
+    ".............." };
+// The cinematic camera's smoothing: a movie camera (two reels, the body, the lens hood), 14 x 10.
+const char* const cameraRows[] = {
+    ".##...##......",
+    "#..#.#..#.....",
+    "#..#.#..#.....",
+    ".##...##......",
+    "##########...#",
+    "##########..##",
+    "#############.",
+    "##########..##",
+    "##########...#",
+    ".............." };
+// The roll mode: an attitude indicator, the horizon tilted and the ground filled, 14 x 10.
+const char* const rollRows[] = {
+    "....######....",
+    "..##......##..",
+    ".#..........#.",
+    "#.........####",
+    "#.......######",
+    "#.....########",
+    "#...##########",
+    ".############.",
+    "..##########..",
+    "....######...." };
+
+// An uncompressed 32-bit DDS without mips. Every side is at least 8 (the engine skips smaller
+// mips); a node smaller than its texture stretches it.
+std::string dds(const Image& image)
+{
+    std::string out;
+    const auto u32 = [&out](unsigned int v) {
+        for (int i = 0; i < 4; ++i)
+            out += static_cast<char>((v >> (8 * i)) & 0xFF);
+    };
+    const unsigned int h = static_cast<unsigned int>(image.size());
+    const unsigned int w = static_cast<unsigned int>(image[0].size());
+    out += "DDS ";
+    u32(124);                                   // the header's size
+    u32(0x1 | 0x2 | 0x4 | 0x8 | 0x1000);        // caps, height, width, pitch, pixel format
+    u32(h);
+    u32(w);
+    u32(w * 4);
+    u32(0);                                     // depth
+    u32(0);                                     // mips
+    out.append(44, '\0');
+    u32(32);                                    // the pixel format: 32-bit RGB with alpha
+    u32(0x41);
+    u32(0);
+    u32(32);
+    u32(0x00FF0000);
+    u32(0x0000FF00);
+    u32(0x000000FF);
+    u32(0xFF000000);
+    u32(0x1000);                                // a texture
+    u32(0);
+    u32(0);
+    u32(0);
+    u32(0);
+    for (std::size_t y = 0; y < image.size(); ++y)
+        for (std::size_t x = 0; x < image[y].size(); ++x) {
+            const Pixel& p = image[y][x];
+            out += static_cast<char>(p.b);
+            out += static_cast<char>(p.g);
+            out += static_cast<char>(p.r);
+            out += static_cast<char>(p.a);
+        }
+    return out;
+}
+
+// ---- the HUD script ----
+
+std::string format(const char* text, ...)
+{
+    char buffer[512];
+    va_list args;
+    va_start(args, text);
+    std::vsnprintf(buffer, sizeof(buffer), text, args);
+    va_end(args);
+    return buffer;
+}
+
+std::string teamColor(int team)
+{
+    const float* const c = demoBar::teamColors[team];
+    return format("%.2f %.2f %.2f", c[0], c[1], c[2]);
+}
+
+// Each helper writes one node: its create line, then what it shows and where.
+class ScriptWriter
+{
+public:
+    void line(const std::string& text) { m_lines.push_back(text); }
+
+    void picture(const std::string& parent, const std::string& name, Rect rect, const std::string& texture,
+                 const std::string& color = std::string(), const std::string& show = std::string(),
+                 const std::string& pos = std::string(), const std::string& rgb = std::string())
+    {
+        line(format("hudBuilder.createPictureNode\t\t%s %s %d %d %d %d", parent.c_str(), name.c_str(),
+                    rect.x, rect.y, rect.w, rect.h));
+        line(format("hudBuilder.setPictureNodeTexture \t%s%s", textureName, texture.c_str()));
+        if (!show.empty())
+            line("hudBuilder.setNodeShowVariable\t\t" + show);
+        if (!pos.empty())
+            line("hudBuilder.setNodePosVariable\t\t0 " + pos);
+        if (!rgb.empty())
+            line(format("hudBuilder.setNodeRGBVariables\t\t%sR %sG %sB", rgb.c_str(), rgb.c_str(), rgb.c_str()));
+        else
+            line("hudBuilder.setNodeColor \t\t" + (color.empty() ? std::string("1 1 1 1") : color));
+    }
+
+    // A text node shows the HUD variable variable, or the string fixed when there is none.
+    void text(const std::string& parent, const std::string& name, Rect rect, Align align,
+              const std::string& fixed, const std::string& variable = std::string(),
+              const std::string& color = lightColor, const std::string& pos = std::string())
+    {
+        line(format("hudBuilder.createTextNode\t\t%s %s %d %d %d %d", parent.c_str(), name.c_str(),
+                    rect.x, rect.y, rect.w, rect.h));
+        line(format("hudBuilder.setTextNodeStyle\t\t%s %d", font, static_cast<int>(align)));
+        if (!variable.empty())
+            line("hudBuilder.setTextNodeStringVariable\t" + variable);
+        else
+            line("hudBuilder.setTextNodeString\t\t" + fixed);
+        if (!pos.empty())
+            line("hudBuilder.setNodePosVariable\t\t0 " + pos);
+        line(format("hudBuilder.setNodeColor \t\t%s 1", color.c_str()));
+    }
+
+    // A button without textures is invisible, and silent.
+    void button(const std::string& parent, const std::string& name, Rect rect, const std::string& normal,
+                const std::string& hover, const std::string& command)
+    {
+        line(format("hudBuilder.createButtonNode \t\t%s %s %d %d %d %d", parent.c_str(), name.c_str(),
+                    rect.x, rect.y, rect.w, rect.h));
+        line(format("hudBuilder.setButtonNodeMouseArea\t0 0 %d %d", rect.w, rect.h));
+        line(hover.empty() ? std::string("hudBuilder.setButtonNodeTexture \t2 Ingame/GeneralIcons/empty.tga")
+                           : format("hudBuilder.setButtonNodeTexture \t2 %s%s", textureName, hover.c_str()));
+        line(normal.empty() ? std::string("hudBuilder.setButtonNodeTexture \t1 Ingame/GeneralIcons/empty.tga")
+                            : format("hudBuilder.setButtonNodeTexture \t1 %s%s", textureName, normal.c_str()));
+        line(format("hudBuilder.setButtonNodeConCmd\t\t\"%s\" 0", command.c_str()));
+        if (!normal.empty())
+            line("hudBuilder.setButtonNodeConCmd\t\t\"sound.playSound rosePress\" 0");
+    }
+
+    // A group of the bar's nodes under the parent node, shown in a demo while logic is set.
+    void split(const std::string& name, const std::string& logic)
+    {
+        line(format("hudBuilder.createSplitNode\t\t%s %s", demoProgressParentNode, name.c_str()));
+        line("hudBuilder.setNodeShowVariable\t\tDemoShow");
+        line("hudBuilder.setNodeLogicShowVariable\tAND " + logic + " 1");
+    }
+
+    std::string contents() const
+    {
+        std::string out;
+        for (std::size_t i = 0; i < m_lines.size(); ++i) {
+            if (i)
+                out += "\r\n";
+            out += m_lines[i];
+        }
+        return out;
+    }
+
+private:
+    std::vector<std::string> m_lines;
+};
+
+std::string demoProgressScript()
+{
+    using namespace demoBar;
+    const char* const laneTextures[Lane_Count] = { "bar_icon_flag.dds", "bar_icon_vehicle.dds",
+                                                    "bar_icon_death.dds", "bar_icon_death.dds",
+                                                    "bar_icon_kill.dds" };
+    const char* const laneColors[Lane_Count] = { lightColor, lightColor, greyColor, deathRedColor,
+                                                  lightColor };
+    const std::string none;
+    const std::string light1 = std::string(lightColor) + " 1";
+    ScriptWriter s;
+
+    s.line("rem OpenBF2's demo progress bar. OpenBF2 makes this script itself (Code/BF2/Menu/");
+    s.line("rem DemoViewerHudFiles.cpp) and runs it after the game's HUD when the game has none; as game");
+    s.line("rem content it would run at the end of HudSetupMain.con. The variables come from OpenBF2's");
+    s.line("rem HudInformationLayer.");
+    s.line("");
+    s.split("DemoProgress", "DemoProgressShow");
+    s.line("hudBuilder.setNodeInTime \t\t0.1");
+    s.line("hudBuilder.setNodeOutTime \t\t0.1");
+    s.line("hudBuilder.addNodeAlphaShowEffect");
+    s.picture("DemoProgress", "DemoBarPanel", demoBar::panel, "bar_panel.dds");
+    s.line("");
+    s.line("rem The lanes and their icons.");
+    for (int i = 0; i < Lane_Count; ++i) {
+        const Rect lane = { trackX, laneY[i], trackWidth, laneH };
+        const Rect laneIcon = { laneIconX, laneY[i], laneIconW, laneH };
+        s.picture("DemoProgress", format("DemoBarLane%d", i), lane, "bar_solid.dds", "0.17 0.18 0.19 0.95");
+        s.picture("DemoProgress", format("DemoBarLaneIcon%d", i), laneIcon, laneTextures[i],
+                  std::string(laneColors[i]) + " 1");
+    }
+    s.line("");
+    s.line("rem The match's deaths: one line per track pixel, in the colour of the team that lost most there.");
+    for (int i = 0; i < trackWidth; ++i) {
+        const Rect mark = { trackX + i, laneY[Lane_Deaths], 1, laneH };
+        s.picture("DemoProgress", format("DemoBarDeathLine%d", i), mark, "bar_solid.dds", none,
+                  format("DemoDeathLine%dShow", i), none, format("DemoDeathLine%d", i));
+    }
+    s.line("");
+    s.line("rem Vehicles lost, one pixel like the deaths, in the vehicle's team colour.");
+    for (int i = 0; i < vehicleSlots; ++i) {
+        const Rect mark = { trackX, laneY[Lane_Vehicles], 1, laneH };
+        s.picture("DemoProgress", format("DemoBarVehicle%d", i), mark, "bar_solid.dds", none,
+                  format("DemoVehicle%dShow", i), format("DemoVehicle%dX", i), format("DemoVehicle%d", i));
+    }
+    s.line("");
+    s.line("rem Captures, in the capturing team's colour.");
+    for (int i = 0; i < flagSlots; ++i) {
+        const Rect mark = { trackX, laneY[Lane_Flags], markW, laneH };
+        s.picture("DemoProgress", format("DemoBarFlag%d", i), mark, "bar_solid.dds", none,
+                  format("DemoFlag%dShow", i), format("DemoFlag%dX", i), format("DemoFlag%d", i));
+    }
+    s.line("");
+    s.line("rem The followed player's deaths and kills.");
+    for (int i = 0; i < playerSlots; ++i) {
+        const Rect death = { trackX, laneY[Lane_FollowedDeaths], markW, laneH };
+        const Rect kill = { trackX, laneY[Lane_FollowedKills], markW, laneH };
+        s.picture("DemoProgress", format("DemoBarFollowedDeath%d", i), death, "bar_solid.dds",
+                  std::string(deathRedColor) + " 1", format("DemoDeath%dShow", i), format("DemoDeath%dX", i));
+        s.picture("DemoProgress", format("DemoBarFollowedKill%d", i), kill, "bar_solid.dds", light1,
+                  format("DemoKill%dShow", i), format("DemoKill%dX", i));
+    }
+    s.line("");
+    s.line("rem Where a click on the lanes goes (thin, dimmer), then the playhead.");
+    const Rect hoverLine = { trackX, lineTop, 1, lineH };
+    const Rect playhead = { trackX, lineTop, playheadW, lineH };
+    s.picture("DemoProgress", "DemoBarHoverLine", hoverLine, "bar_solid.dds", std::string(lightColor) + " 0.55",
+              "DemoHoverLineShow", "DemoHoverLineX");
+    s.picture("DemoProgress", "DemoBarPlayhead", playhead, "bar_solid.dds", "1 1 1 1", none, "DemoProgressMarkerX");
+    s.line("");
+    s.line("rem The time; each team's tickets, or Loading... while a seek runs.");
+    s.text("DemoProgress", "DemoBarTime", timeText, Left, none, "DemoTimeString");
+    s.text("DemoProgress", "DemoBarSeekText", seekText, Centre, none, "DemoSeekString");
+    s.split("DemoProgressTickets", "DemoTicketsShow");
+    s.text("DemoProgressTickets", "DemoBarTickets1", tickets1, Right, none, "DemoTeam1TicketsString", teamColor(1));
+    s.text("DemoProgressTickets", "DemoBarTickets2", tickets2, Left, none, "DemoTeam2TicketsString", teamColor(2));
+    s.line("");
+
+    s.line("rem The controls, only while the demo controls (Q) free the pointer.");
+    s.split("DemoProgressControls", "DemoRecInterfaceShow");
+    s.button("DemoProgressControls", "DemoBarBack", backButton, "bar_button34.dds", "bar_button34_hover.dds",
+             "demo.seekDemoRelative -10");
+    s.button("DemoProgressControls", "DemoBarPause", pauseButton, "bar_button30.dds", "bar_button30_hover.dds",
+             "demo.toggleDemoPauseOrPlay");
+    s.button("DemoProgressControls", "DemoBarForward", forwardButton, "bar_button34.dds",
+             "bar_button34_hover.dds", "demo.seekDemoRelative 10");
+    const Rect backLabel = { backButton.x, textY, backButton.w, 14 };
+    const Rect pauseIconRect = { pauseButton.x + 10, rowY + 4, 10, 10 };
+    const Rect forwardLabel = { forwardButton.x, textY, forwardButton.w, 14 };
+    s.text("DemoProgressControls", "DemoBarBackLabel", backLabel, Centre, "-10s");
+    s.picture("DemoProgressControls", "DemoBarPauseIcon", pauseIconRect, "bar_pause.dds", none, "DemoPlayingShow");
+    s.picture("DemoProgressControls", "DemoBarPlayIcon", pauseIconRect, "bar_play.dds", none, "DemoPausedShow");
+    s.text("DemoProgressControls", "DemoBarForwardLabel", forwardLabel, Centre, "+10s");
+    for (int i = 0; i < speedCount; ++i) {
+        const Rect speed = { speedX0 + i * (speedW + speedGap), rowY, speedW, buttonH };
+        const Rect label = { speed.x, textY, speedW, 14 };
+        s.button("DemoProgressControls", format("DemoBarSpeed%d", i), speed, "bar_button36.dds",
+                 "bar_button36_hover.dds", format("demo.setDemoSpeed %d", speedRates[i]));
+        s.picture("DemoProgressControls", format("DemoBarSpeedSel%d", i), speed, "bar_selected36.dds", none,
+                  format("DemoSpeed%dSel", i));
+        s.text("DemoProgressControls", format("DemoBarSpeedLabel%d", i), label, Centre, speedLabels[i]);
+    }
+    s.line("rem The cinematic camera's smoothing (0 = off), the roll mode, then the cinematic view.");
+    s.picture("DemoProgressControls", "DemoBarCameraIcon", demoBar::cameraIcon, "bar_camera.dds");
+    for (int i = 0; i < smoothLevels; ++i) {
+        const Rect smooth = { smoothX0 + i * (smoothW + smoothGap), row2Y, smoothW, buttonH };
+        const Rect label = { smooth.x, text2Y, smoothW, 14 };
+        s.button("DemoProgressControls", format("DemoBarCamSmooth%d", i), smooth, "bar_button18.dds",
+                 "bar_button18_hover.dds", format("demo.setCameraSmoothing %d", i));
+        s.picture("DemoProgressControls", format("DemoBarCamSmoothSel%d", i), smooth, "bar_selected18.dds", none,
+                  format("DemoCamSmooth%dSel", i));
+        s.text("DemoProgressControls", format("DemoBarCamSmoothLabel%d", i), label, Centre, format("%d", i));
+    }
+    const Rect rollIconRect = { rollButton.x + 5, row2Y + 4, 14, 10 };
+    const Rect cinemaIconRect = { cinemaButton.x + 5, row2Y + 4, 14, 10 };
+    s.button("DemoProgressControls", "DemoBarRoll", rollButton, "bar_button24.dds", "bar_button24_hover.dds",
+             "demo.toggleCameraRoll");
+    s.picture("DemoProgressControls", "DemoBarRollSel", rollButton, "bar_selected24.dds", none, "DemoCamRollMode");
+    s.picture("DemoProgressControls", "DemoBarRollIcon", rollIconRect, "bar_roll.dds");
+    s.button("DemoProgressControls", "DemoBarCinema", cinemaButton, "bar_button24.dds", "bar_button24_hover.dds",
+             "demo.toggleCinematicView");
+    s.picture("DemoProgressControls", "DemoBarCinemaSel", cinemaButton, "bar_selected24.dds", none,
+              "DemoCinematicView");
+    s.picture("DemoProgressControls", "DemoBarCinemaIcon", cinemaIconRect, "bar_cinema.dds");
+    s.line("rem A click on the lanes seeks where the hover line stands.");
+    s.button("DemoProgressControls", "DemoBarSeek", clickArea, none, none, "demo.seekDemoToPointer");
+    s.line("");
+
+    s.line("rem The time under the hover line (or the seek's target).");
+    s.split("DemoProgressHover", "DemoHoverShow");
+    const Rect tipRect = { trackX, tipY, tipW, tipH };
+    const Rect tipText = { trackX, tipY - textRaise, tipW, tipH };
+    s.picture("DemoProgressHover", "DemoBarHoverTip", tipRect, "bar_tip.dds", none, none, "DemoHoverX");
+    s.text("DemoProgressHover", "DemoBarHoverText", tipText, Centre, none, "DemoHoverString", lightColor,
+           "DemoHoverX");
+    s.line("");
+    s.line("rem What lies under the hover line: one event per line, line 0 at the bottom.");
+    s.split("DemoMarkerInfo", "DemoMarkerShow");
+    for (int n = 1; n <= descriptionLines; ++n) {
+        const Rect box = { descX, descBottomY - descLineH * (n - 1), descW, descLineH * n };
+        s.picture("DemoMarkerInfo", format("DemoBarInfoBox%d", n), box, format("bar_description%d.dds", n), none,
+                  format("DemoMarkerBox%dShow", n - 1));
+    }
+    const int leftW = descMid - killIconW / 2 - killIconGap - descX;
+    const int rightX = descMid + killIconW / 2 + killIconGap;
+    for (int i = 0; i < descriptionLines; ++i) {
+        const int y = descBottomY - descLineH * i;
+        const int ty = y + 1 - textRaise;
+        const Rect whole = { descX, ty, descW, 14 };
+        const Rect left = { descX, ty, leftW, 14 };
+        const Rect weaponRect = { descMid - killIconW / 2, y + 4, killIconW, 8 };
+        const Rect skullRect = { descMid - laneIconW / 2, y + 2, laneIconW, laneH };
+        const Rect right = { rightX, ty, descX + descW - rightX, 14 };
+        s.text("DemoMarkerInfo", format("DemoBarInfoText%d", i), whole, Centre, none,
+               format("DemoMarkerLine%dText", i));
+        s.text("DemoMarkerInfo", format("DemoBarInfoLeft%d", i), left, Right, none,
+               format("DemoMarkerLine%dLeft", i));
+        s.picture("DemoMarkerInfo", format("DemoBarInfoWeapon%d", i), weaponRect, "bar_icon_weapon.dds", light1,
+                  format("DemoMarkerLine%dWeaponShow", i));
+        s.picture("DemoMarkerInfo", format("DemoBarInfoSkull%d", i), skullRect, "bar_icon_death.dds", light1,
+                  format("DemoMarkerLine%dSkullShow", i));
+        s.text("DemoMarkerInfo", format("DemoBarInfoRight%d", i), right, Left, none,
+               format("DemoMarkerLine%dRight", i));
+    }
+    s.line("");
+    return s.contents();
+}
+
+} // anonymous namespace
+
+std::vector<DemoViewerHudFile> demoViewerHudFiles()
+{
+    using namespace demoBar;
+    struct Texture { const char* name; Image image; };
+    const Texture textures[] = {
+        { "bar_panel.dds", panelImage() },
+        { "bar_solid.dds", layer(full(8, 8), white, 255) },
+        { "bar_button18.dds", buttonImage(smoothW, buttonH, false) },
+        { "bar_button18_hover.dds", buttonImage(smoothW, buttonH, true) },
+        { "bar_button24.dds", buttonImage(cinemaButton.w, buttonH, false) },
+        { "bar_button24_hover.dds", buttonImage(cinemaButton.w, buttonH, true) },
+        { "bar_button30.dds", buttonImage(pauseButton.w, buttonH, false) },
+        { "bar_button30_hover.dds", buttonImage(pauseButton.w, buttonH, true) },
+        { "bar_button34.dds", buttonImage(backButton.w, buttonH, false) },
+        { "bar_button34_hover.dds", buttonImage(backButton.w, buttonH, true) },
+        { "bar_button36.dds", buttonImage(speedW, buttonH, false) },
+        { "bar_button36_hover.dds", buttonImage(speedW, buttonH, true) },
+        { "bar_selected18.dds", selectedImage(smoothW, buttonH) },
+        { "bar_selected24.dds", selectedImage(cinemaButton.w, buttonH) },
+        { "bar_selected36.dds", selectedImage(speedW, buttonH) },
+        { "bar_pause.dds", DEMO_ICON(pauseRows, light) },
+        { "bar_play.dds", DEMO_ICON(playRows, light) },
+        { "bar_camera.dds", DEMO_ICON(cameraRows, light) },
+        { "bar_roll.dds", DEMO_ICON(rollRows, light) },
+        { "bar_cinema.dds", DEMO_ICON(cinemaRows, light) },
+        { "bar_icon_flag.dds", DEMO_ICON(flagRows, white) },
+        { "bar_icon_vehicle.dds", DEMO_ICON(vehicleRows, white) },
+        { "bar_icon_death.dds", DEMO_ICON(deathRows, white) },
+        { "bar_icon_kill.dds", DEMO_ICON(killRows, white) },
+        { "bar_icon_weapon.dds", DEMO_ICON(weaponRows, white) },
+        { "bar_tip.dds", tipImage() },
+    };
+    std::vector<DemoViewerHudFile> files;
+    DemoViewerHudFile script = { demoProgressScriptName, demoProgressScript() };
+    files.push_back(script);
+    for (std::size_t i = 0; i < sizeof(textures) / sizeof(textures[0]); ++i) {
+        DemoViewerHudFile file = { std::string(textureFolder) + textures[i].name, dds(textures[i].image) };
+        files.push_back(file);
+    }
+    for (int n = 1; n <= descriptionLines; ++n) {
+        DemoViewerHudFile file = { std::string(textureFolder) + format("bar_description%d.dds", n),
+                                   dds(descriptionBoxImage(n)) };
+        files.push_back(file);
+    }
+    return files;
+}
+
+#undef DEMO_ICON
+
+} // namespace hud
+} // namespace hfe
+} // namespace dice

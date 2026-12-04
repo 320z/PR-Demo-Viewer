@@ -8,6 +8,8 @@
 #include "Game.h"               // operator>>(istream&, TargetChannel&) - game.radioMessage's converter
 #include "../IGameServer.h"     // IGameServer::sayAll/sayTeam - game.sayAll/sayTeam's receiver interface
 #include "../IGameClient.h"
+#include "../HudInformationLayer.h"   // [CHOSEN, not recovered] demoProgressFractionAtPointer
+#include "../DemoRecorder/DemoSpectatorCamera.h"   // [CHOSEN, not recovered] setDemoCameraSmoothing
 #include "../Utility/Vars.h"    // vars.set's receiver - Vars::set(std::string, std::string)
 #include "../../Scene/Object/PlayerManager.h"   // game.radioMessage's sender - the local human
 #if !DEDICATED
@@ -199,6 +201,61 @@ void demoRestart() { queryGameClient()->restartDemo(); }
 void demoTogglePlayer(bool next) { queryGameClient()->selectDemoPlayer(next); }
 void demoToggleCamera() { queryGameClient()->nextDemoCamera(); }
 void demoTogglePauseOrPlay() { queryGameClient()->togglePause(); }
+// [CHOSEN, not recovered] OpenBF2 addition: demo.seekDemo <seconds from the demo start>.
+void demoSeek(float seconds) { queryGameClient()->seekDemo(seconds); }
+// [CHOSEN, not recovered] OpenBF2 addition: demo.seekDemoRelative <seconds>, e.g. 10 or -10 - a
+// seek from the playing position, or from the pending target while a seek runs, so repeated
+// presses add up.
+void demoSeekRelative(float seconds)
+{
+    IGameClient* const client = queryGameClient();
+    int elapsed = 0;
+    int total = 0;
+    int target = 0;
+    if (!client->getDemoPlaybackPosition(&elapsed, &total))
+        return;
+    if (client->getDemoSeekTarget(&target))
+        elapsed = target;
+    client->seekDemo(static_cast<float>(elapsed) / 30.0f + seconds);
+}
+#if !DEDICATED
+// [CHOSEN, not recovered] OpenBF2 addition: demo.setDemoSpeed <percent>, the progress bar's speed
+// buttons. A paused demo keeps its pause and plays at that speed once resumed.
+void demoSetSpeed(int percent)
+{
+    if (percent <= 0)
+        return;
+    if (::dice::hfe::game->getSimulationRate() == 0)
+        setDemoPlaybackSpeed(percent);
+    else
+        ::dice::hfe::game->setSimulationRate(percent);
+}
+// [CHOSEN, not recovered] OpenBF2 addition: demo.seekDemoToPointer, the progress bar's click
+// action - seeks to the bar position under the HUD pointer.
+void demoSeekToPointer()
+{
+    IGameClient* const client = queryGameClient();
+    int elapsed = 0;
+    int total = 0;
+    float fraction = 0.0f;
+    if (!client->getDemoPlaybackPosition(&elapsed, &total) || total <= 0)
+        return;
+    // Over a marker: a little before it (HudInformationLayer::demoMarkerSeekTick).
+    const int markerTick = g_hudInformationLayer
+        ? static_cast<HudInformationLayer*>(g_hudInformationLayer)->demoMarkerSeekTick() : -1;
+    if (markerTick >= 0)
+        client->seekDemo(static_cast<float>(markerTick) / 30.0f);
+    else if (demoProgressFractionAtPointer(&fraction))
+        client->seekDemo(fraction * static_cast<float>(total) / 30.0f);
+}
+// [CHOSEN, not recovered] OpenBF2 additions, the progress bar's buttons:
+// demo.setCameraSmoothing <0..3>, the cinematic camera (0 = off); demo.toggleCinematicView, the
+// view with no message texts on screen (chat, kill and server messages).
+void demoSetCameraSmoothing(int level) { setDemoCameraSmoothing(level); }
+void demoToggleCinematicView() { setDemoCinematicView(!demoCinematicView()); }
+// demo.toggleCameraRoll: the free camera's roll mode (A and D roll instead of moving sideways).
+void demoToggleCameraRoll() { setDemoCameraRollMode(!demoCameraRollMode()); }
+#endif
 } // namespace
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(restartDemo, demoRestart, queryGameClient() != 0, kGameConsoleTag)
 BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(togglePlayerDemo, demoTogglePlayer, queryGameClient() != 0, bool,
@@ -207,6 +264,21 @@ BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCameraDemo, demoToggleCamera, queryGame
                                    kGameConsoleTag)
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleDemoPauseOrPlay, demoTogglePauseOrPlay, queryGameClient() != 0,
                                    kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(seekDemo, demoSeek, queryGameClient() != 0, float, kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(seekDemoRelative, demoSeekRelative, queryGameClient() != 0, float,
+                                   kGameConsoleTag)
+#if !DEDICATED
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(seekDemoToPointer, demoSeekToPointer, queryGameClient() != 0,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setDemoSpeed, demoSetSpeed, queryGameClient() != 0, int,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setCameraSmoothing, demoSetCameraSmoothing, queryGameClient() != 0,
+                                   int, kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCinematicView, demoToggleCinematicView, queryGameClient() != 0,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCameraRoll, demoToggleCameraRoll, queryGameClient() != 0,
+                                   kGameConsoleTag)
+#endif
 
 // Handed to the console registry by ModuleBF2::init, the way the original registers 0x8AD45A8.
 ConsoleObjectList& gameConsoleObjects()

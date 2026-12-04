@@ -7,6 +7,7 @@
 
 #include "DemoHeader.h"
 #include "DemoSpectatorCamera.h"
+#include "DemoTimeline.h"                     // [CHOSEN, not recovered] the progress bar's markers
 #include "../GameServer/ServerSettings.h"     // ds:0x8AAB7A0 - the header's server name
 #include "../../Core/System.h"
 #include "../IGame.h"                         // game->getCurrentMapName() - the header's map name
@@ -16,9 +17,11 @@
 #include "../../IO/File/FileManager.h"        // io::fileManager->open - vptr +0x18
 #include "../../IO/Stream/IStream.h"          // write +0x14, release +0x08
 #include "../../IO/Stream/ZStream.h"          // the deflate wrapper every .bf2demo is written through
+#include "../../IO/ZUtil.h"                   // [CHOSEN] checkpoints: the reader snapshot
 
 #include <cstdio>                             // fprintf / fflush - the [FRONTIER] stops
 #include <cstdlib>                            // abort
+#include <vector>                             // scanPlaybackTickRange's payload buffer
 
 namespace dice {
 namespace hfe {
@@ -107,6 +110,12 @@ void DemoRecorder::init(const DemoConfig& config)
     endOfStream         = false;
     renderType          = 0;
     byte84              = false;
+
+    // [CHOSEN, not recovered] the progress-bar range; openPlaybackStream fills it.
+    progressFirstTick   = -1;
+    progressLastTick    = -1;
+    seekTargetTick      = -1;                            // [CHOSEN, not recovered] demo seeking
+    playbackStreamBytes = 0;                             // [CHOSEN, not recovered] checkpoints
 
     if (!demoConfig.sanityCheck())
     {
@@ -284,6 +293,7 @@ void DemoRecorder::close()
     }
     endOfStream        = false;
     playbackTickSynced = false;
+    DemoTimeline::get().end(this);                    // [CHOSEN, not recovered]
 
     // The rig outlives the streams.
     if (demoSpectatorCamera)
@@ -307,15 +317,195 @@ bool DemoRecorder::openPlaybackStream(const std::string& path)
     zStreamFile = openCompressedDemoFile(path, false, false);
     if (!zStreamFile)
         return false;
+    playbackStreamBytes = 0;                             // [CHOSEN, not recovered] checkpoints
     isOpenForRecordFlag = false;
     if (demoHeader->readFrom(zStreamFile))
     {
         demoSpectatorCamera->setPlaybackMode(false);
         demoSpectatorCamera->setPlaybackStream(0);
+        scanPlaybackTickRange(path);                          // [CHOSEN, not recovered]
+        DemoTimeline::get().begin(this);                      // [CHOSEN, not recovered]
         return true;
     }
     close();
     return false;
+}
+
+// [CHOSEN, not recovered] OpenBF2 addition for the demo progress bar; BF2.exe and the ELF have
+// nothing like it. The file stores no length, so a second pass over a fresh stream reads only the
+// frame headers and discards the payloads. Initial-state frames (-1) and special packets (-2)
+// carry no time; the zero-length end-of-stream frame supplies the last tick. The pass stops
+// where readNextFrameHeader would: no bytes left, or a frame larger than the playback buffer.
+void DemoRecorder::scanPlaybackTickRange(const std::string& path)
+{
+    progressFirstTick = -1;
+    progressLastTick  = -1;
+
+    io::IStream* const stream = openCompressedDemoFile(path, false, false);
+    if (!stream)
+        return;
+
+    DemoHeader header;
+    if (header.readFrom(stream))
+    {
+        std::vector<unsigned char> payload(bufferCapacity);
+        while (stream->getAvailableBytes())
+        {
+            int tick = 0;
+            int size = 0;
+            if (stream->read(&tick, 4) != 4 || stream->read(&size, 4) != 4)
+                break;
+            if (tick == -2)
+                continue;                                     // the size field is the packet id
+            if (size < 0 || bufferCapacity < static_cast<unsigned int>(size))
+                break;
+            if (size && stream->read(&payload[0], static_cast<unsigned int>(size))
+                            != static_cast<unsigned int>(size))
+                break;
+            if (tick < 0)
+                continue;
+            if (progressFirstTick < 0)
+                progressFirstTick = tick;
+            progressLastTick = tick;
+        }
+    }
+    stream->release();
+}
+
+// [CHOSEN, not recovered] OpenBF2 addition for demo seeking. Rewinds the packet stream to its first
+// frame without rebuilding the spectator rig, so the camera and the followed player survive a
+// backward seek; restartPlayback rebuilds the rig, header and buffer and leaks the old ones, as
+// shipped. The caller resets the world first (see GameClient::seekDemo).
+bool DemoRecorder::rewindPlayback()
+{
+    if (!isOpenForPlayback())
+        return false;
+
+    zStreamFile->release();
+    zStreamFile = openCompressedDemoFile(demoConfig.demoFile, false, false);
+    if (!zStreamFile || !demoHeader->readFrom(zStreamFile))
+    {
+        close();
+        return false;
+    }
+    playbackTickSynced = false;
+    frameHeaderPending = false;
+    frameTick          = 0;
+    frameSize          = 0;
+    endOfStream        = false;
+    playbackStreamBytes = 0;
+    // As restartPlayback: GameClient::load then keeps the level already loaded when the rewound
+    // stream asks for it again, instead of loading it a second time.
+    playbackPlaying    = true;
+    return true;
+}
+
+bool DemoRecorder::isSeeking() const
+{
+    return seekTargetTick >= 0 && isOpenForPlayback();
+}
+
+// [CHOSEN, not recovered] OpenBF2 additions for demo checkpoints - see the header.
+DemoRecorder::StreamPosition DemoRecorder::getStreamPosition() const
+{
+    StreamPosition position;
+    if (zStreamFile)
+        if (io::ZReader* const reader = static_cast<io::ZStream*>(zStreamFile)->getReader())
+            position.decompressor = reader->snapshot();
+    position.bytes              = playbackStreamBytes;
+    position.frameTick          = frameTick;
+    position.frameSize          = frameSize;
+    position.frameHeaderPending = frameHeaderPending;
+    position.endOfStream        = endOfStream;
+    position.playbackTickSynced = playbackTickSynced;
+    return position;
+}
+
+bool DemoRecorder::restoreStreamPosition(const StreamPosition& position)
+{
+    if (!rewindPlayback())
+        return false;
+    // The fast path: put the decompressor back where it was; else read the stream through.
+    if (position.decompressor)
+    {
+        io::ZReader* const reader = static_cast<io::ZStream*>(zStreamFile)->getReader();
+        if (reader && reader->restore(*position.decompressor))
+        {
+            playbackStreamBytes = position.bytes;
+            frameTick          = position.frameTick;
+            frameSize          = position.frameSize;
+            frameHeaderPending = position.frameHeaderPending;
+            endOfStream        = position.endOfStream;
+            playbackTickSynced = position.playbackTickSynced;
+            return true;
+        }
+        if (!rewindPlayback())                          // the failed restore spent the reader
+            return false;
+    }
+    unsigned long long left = position.bytes;
+    while (left)
+    {
+        const unsigned int chunk = left < bufferCapacity
+            ? static_cast<unsigned int>(left) : bufferCapacity;
+        const unsigned int got = zStreamFile->read(bufferData, chunk);
+        playbackStreamBytes += got;
+        if (got != chunk)
+        {
+            endOfStream = true;
+            return false;
+        }
+        left -= got;
+    }
+    frameTick          = position.frameTick;
+    frameSize          = position.frameSize;
+    frameHeaderPending = position.frameHeaderPending;
+    endOfStream        = position.endOfStream;
+    playbackTickSynced = position.playbackTickSynced;
+    return true;
+}
+
+bool DemoRecorder::nextFrameIsInitialState()
+{
+    if (!zStreamFile || endOfStream)
+        return false;
+    if (!frameHeaderPending)
+    {
+        for (;;)
+        {
+            if (!readNextFrameHeader())
+            {
+                endOfStream = true;
+                return false;
+            }
+            if (frameTick != -2)
+                break;
+            handleSpecialPacket(static_cast<DemoRecorderSpecialPacket>(frameSize));
+        }
+    }
+    return frameTick == -1;
+}
+
+// [CHOSEN, not recovered] OpenBF2 addition for the demo progress bar. Until internalReadData syncs
+// the world clock to the stream the position is the start; after the end it is the whole length.
+bool DemoRecorder::getPlaybackPosition(int* elapsedTicks, int* totalTicks) const
+{
+    if (!isOpenForPlayback() || progressFirstTick < 0 || progressLastTick < progressFirstTick)
+        return false;
+
+    const int total = progressLastTick - progressFirstTick;
+    int elapsed = 0;
+    if (endOfStream)
+        elapsed = total;
+    else if (playbackTickSynced)
+        elapsed = WorldPref::getTickCount() - progressFirstTick;
+    if (elapsed < 0)
+        elapsed = 0;
+    if (elapsed > total)
+        elapsed = total;
+
+    *elapsedTicks = elapsed;
+    *totalTicks   = total;
+    return true;
 }
 
 bool DemoRecorder::readData(int tick, io::BitStream* stream)
@@ -380,6 +570,7 @@ bool DemoRecorder::internalReadData(int tick, io::BitStream* stream)
     }
 
     const unsigned int got = zStreamFile->read(bufferData, static_cast<unsigned int>(frameSize));
+    playbackStreamBytes += got;                          // [CHOSEN, not recovered] checkpoints
     if (got == static_cast<unsigned int>(frameSize))
     {
         stream->setBuffer(bufferData, got);
@@ -397,8 +588,8 @@ bool DemoRecorder::readNextFrameHeader()
 {
     if (!zStreamFile->getAvailableBytes())
         return false;
-    zStreamFile->read(&frameTick, 4);
-    zStreamFile->read(&frameSize, 4);
+    playbackStreamBytes += zStreamFile->read(&frameTick, 4);      // [CHOSEN] checkpoint position
+    playbackStreamBytes += zStreamFile->read(&frameSize, 4);
     if (bufferCapacity < static_cast<unsigned int>(frameSize))
     {
         frameHeaderPending = false;

@@ -336,9 +336,12 @@ void ScoreManager::setNetUpdate(io::BitStream& stream, float /*time*/, bool ghos
                                                      // not an error test - see Player.cpp
     makeRoomForNextUpdate(ghostActive);              // once
 
-    if (m_head != m_next)                            // carry the previous slot forward
+    // Carry the previous slot forward: ELF 0x810A5D0 compares [this+0x38] with [this+0x3C] (the
+    // networkable base sits at +4, so m_prev with m_next) and copies the slot at m_prev. m_head
+    // already equals m_next here, so a test against it never copied.
+    if (m_prev != m_next)
         std::memcpy(m_scoreBuffer + 164 * m_next,
-                    m_scoreBuffer + 164 * m_head, 164);   // rep movsd 0x29 = 41 dwords
+                    m_scoreBuffer + 164 * m_prev, 164);   // rep movsd 0x29 = 41 dwords
 
     unsigned char* const record = m_scoreBuffer + 164 * m_next;
 

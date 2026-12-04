@@ -446,6 +446,24 @@ void postProductionGetWaterFogColor255(float rgb[3])
     rgb[2] = F(o, 0x58) * 255.0f;
 }
 
+// renderer.waterFogStartEndAndBase's write arm (1.50 repack RendDX9 0x10050540): the one record, as given,
+// into both water-fog range slots (B at +0x6C first, then A at +0x5C) - the pair
+// postProductionUpdateFog blends. The shipped body also raises the terrain's +0x41C; the console
+// arm (RendererConsole.cpp) does that, as this file has no terrain.
+void postProductionSetWaterFogStartEndAndBase(const float v[4])
+{
+    void* const o = g_PostProductionFrameWorkOwner;
+    F(o, 0x6C) = v[0]; F(o, 0x70) = v[1]; F(o, 0x74) = v[2]; F(o, 0x78) = v[3];
+    F(o, 0x5C) = v[0]; F(o, 0x60) = v[1]; F(o, 0x64) = v[2]; F(o, 0x68) = v[3];
+}
+
+// its read arm (0x1004FF20) reads slot B (+0x6C).
+void postProductionGetWaterFogStartEndAndBase(float v[4])
+{
+    void* const o = g_PostProductionFrameWorkOwner;
+    v[0] = F(o, 0x6C); v[1] = F(o, 0x70); v[2] = F(o, 0x74); v[3] = F(o, 0x78);
+}
+
 // Updates shader and device fog from camera depth below the water plane.
 // Interpolates water fog over ten units; NaN depth selects the low bound.
 // Fog coefficient division is unchecked when start and end coincide.

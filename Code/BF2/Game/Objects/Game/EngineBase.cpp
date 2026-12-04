@@ -271,6 +271,9 @@ void EngineBase::handlePlayerInput(IPlayer* player, const io::PlayerInput& input
     }
 }
 
+// [CHOSEN, not recovered] Set by GameClient while a demo seek runs - see handleMessage.
+bool g_demoSeekEngineStarts = false;
+
 // Forwards the message to RotationalBundle, then updates engine running, wind and wreckage state.
 // Relevant lifecycle and entry/exit messages also update sound; destroyed engines force sound to stop.
 void EngineBase::handleMessage(TemplateMessage message, IPlayer* player, bool flag)
@@ -357,7 +360,11 @@ void EngineBase::handleMessage(TemplateMessage message, IPlayer* player, bool fl
     {
         IGameClient* client = game
             ? static_cast<IGameClient*>(game->queryInterface(IID_IGameClient)) : 0;
-        const bool notLocal = !client || client->getIsReady();
+        // [CHOSEN, not recovered] ...and not while a demo seek runs (g_demoSeekEngineStarts): a
+        // seek starts the engines of its checkpoint, its rewind or its skipped stretch, which have
+        // been running all along, like the engines a joining client is told about before it is
+        // ready - so, like those, their idle sound skips its file's intro (the start-up).
+        const bool notLocal = (!client || client->getIsReady()) && !g_demoSeekEngineStarts;
         const bool force = m_template->m_constantRpm != 0 || m == 24;                // template +0x5C8
         m_engineSound->setIsRunning(m_engineRunning, force, notLocal);
     }

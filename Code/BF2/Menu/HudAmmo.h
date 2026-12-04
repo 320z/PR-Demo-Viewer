@@ -36,6 +36,7 @@ public:
     void update(float) override; // 7AA400; the weapon display below it is written (RW-160, ha_ammo)
     void handleEvent(EventCategory, unsigned int, EventNode*, void*) override;
     void hide(bool updatePointer); // 7A8280; name and void spelling [INFERRED]
+    void hideUnrecordedForDemo();   // [CHOSEN, not recovered] demo first person: see the .cpp
     static bool canChangeWeapon(world::IObject*); // 7A5400, ECX unused; name inferred
 private:
     friend class BF2HudManager;

@@ -168,9 +168,25 @@ unsigned int addr(const void* p)
     return static_cast<unsigned int>(reinterpret_cast<UINT_PTR>(p));
 }
 
+// [CHOSEN, not recovered] The per-call [trace] lines are three quarters of a session's log, and
+// every log line is flushed to disk and sent to the debugger. They are written only when the
+// environment variable RD9ABI_TRACE_ENV is "1"; the call counts are kept either way, and the
+// other log lines (errors, frontiers, loads) are unchanged.
+#ifndef RD9ABI_TRACE_ENV
+#define RD9ABI_TRACE_ENV "BF2_RENDDX9_TRACE"
+#endif
 void trace(const char* qualifiedName, const void* self, unsigned int slot)
 {
+    static int s_traceOn = -1;
+    if (s_traceOn < 0)
+    {
+        char  value[8];
+        DWORD n = ::GetEnvironmentVariableA(RD9ABI_TRACE_ENV, value, sizeof(value));
+        s_traceOn = (n == 1 && value[0] == '1') ? 1 : 0;
+    }
     const unsigned int n = bump(qualifiedName);
+    if (!s_traceOn)
+        return;
     logf("[trace]    %s  this=0x%08X slot=+0x%02X call#%u", qualifiedName, addr(self), slot, n);
 }
 

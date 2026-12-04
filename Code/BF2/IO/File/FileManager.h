@@ -229,6 +229,15 @@ static_assert(sizeof(FileManager) == 0x5C,
 
 extern FileManager* fileManager;     // _ZN4dice3hfe2io11fileManagerE
 
+// [CHOSEN, not recovered] Built-in files: content OpenBF2 itself provides, read through open() and
+// fileExists() like a file in an archive. They come last, after the mounted archives and the loose
+// files, so the game's own content always wins over one of the same name. A name matches as an
+// archive member's does: in any letter case, with '/' or '\'. Opened, a built-in file counts as
+// archive content (isLastFileOpenedFromArchive), so its scripts run with the access the game's own
+// get. The demo viewer's HUD content uses them (Menu/DemoViewerHud.cpp). Add before the first read;
+// the files stay for the whole run.
+void addBuiltInFile(const std::string& name, const std::string& data);
+
 } // namespace io
 } // namespace hfe
 } // namespace dice

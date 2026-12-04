@@ -405,6 +405,22 @@ int SpawnManager::createClientSpawnGroup(unsigned char spawnGroupId, unsigned in
 
 
 void SpawnManager::removeClientSpawnGroup(int groupId) { _removeGroup(groupId, true); }
+// [CHOSEN, not recovered] OpenBF2 addition for demo checkpoints - createSpawnGroupOnClients' event
+// for every group, collected instead of sent.
+void SpawnManager::collectSpawnGroupCreateEvents(std::vector<GameEvent*>& out)
+{
+    for (std::map<int, ISpawnGroup*>::iterator it = m_spawnGroups.begin(); it != m_spawnGroups.end(); ++it)
+    {
+        SpawnGroup* const group = static_cast<SpawnGroup*>(it->second);
+        unsigned char x = 0, z = 0;
+        group->getUnsignedWorldPosition(&x, &z);
+        out.push_back(new CreateSpawnGroupEvent(
+            static_cast<unsigned char>(group->m_spawnGroupId), group->m_networkableId,
+            group->getTeam(), group->getActive(false), group->m_onlyForAI, group->m_hasSpawnPoints,
+            x, z));
+    }
+}
+
 void SpawnManager::createAllSpawnGroupsOnClient(int connectionId)
 {
     for (std::map<int, ISpawnGroup*>::iterator it = m_spawnGroups.begin(); it != m_spawnGroups.end(); ++it)

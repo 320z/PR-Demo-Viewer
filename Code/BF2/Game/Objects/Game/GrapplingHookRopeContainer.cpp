@@ -26,6 +26,7 @@
 #include "../../GameEvents/GrapplingHookContainerUpdateEvent.h"
 
 #include <cmath>
+#include <set>
 
 namespace dice {
 namespace hfe {
@@ -51,6 +52,13 @@ Vec3 getObjectRotation(IObject* object)
     getRotationZXY(transform, z, x, y);
     Vec3 out = { -y, -x, -z };
     return out;
+}
+
+// [CHOSEN, not recovered] The live containers, for GrapplingHookRopeContainer::forgetRope.
+std::set<GrapplingHookRopeContainer*>& liveContainers()
+{
+    static std::set<GrapplingHookRopeContainer*> s_containers;
+    return s_containers;
 }
 
 void setObjectRotation(IObject* object, const Vec3& rotation)
@@ -94,13 +102,50 @@ GrapplingHookRopeContainer::GrapplingHookRopeContainer(
     m_initialSoldierPosition.x = m_initialSoldierPosition.y = m_initialSoldierPosition.z = 0.0f;
     m_detachPosition.x = m_detachPosition.y = m_detachPosition.z = 0.0f;
     Object::updateFlags(0x2000u, 0u);
+    liveContainers().insert(this);                  // [CHOSEN, not recovered] see forgetRope
 }
 
 // root containers remove themselves from GameLogic before the base teardown.
 GrapplingHookRopeContainer::~GrapplingHookRopeContainer()
 {
+    liveContainers().erase(this);                   // [CHOSEN, not recovered] see forgetRope
     if (!getParent())
         gameLogic->removePco(this);
+}
+
+// [CHOSEN, not recovered] A rope can be freed without GrapplingHookRope::destroy, which is what
+// exits its riders' containers: a world reset (ObjectManager::destroyObjects) releases objects
+// directly. With GSUseObjectCache 1 the released rope is parked in the object cache, so a
+// container still pointing at it reads stale but valid memory; with the cache off the rope is
+// freed, and the container, which the reset leaves alive, read the freed rope and its freed
+// climber on its next frame update. The rope's destructor calls this; every container still on it
+// drops the rope, its link and the soldier (the reset releases the soldier with the rope), and the
+// null tests skip the climbing code from then on.
+void GrapplingHookRopeContainer::forgetRope(GrapplingHookRope* rope)
+{
+    std::set<GrapplingHookRopeContainer*>& containers = liveContainers();
+    for (std::set<GrapplingHookRopeContainer*>::iterator it = containers.begin();
+         it != containers.end(); ++it)
+    {
+        if ((*it)->m_rope == rope)
+        {
+            (*it)->m_rope = 0;
+            (*it)->m_segment = 0;
+            (*it)->m_soldier = 0;
+        }
+    }
+}
+
+// [CHOSEN, not recovered] The same for a climber freed before its rope.
+void GrapplingHookRopeContainer::forgetSoldier(Soldier* soldier)
+{
+    std::set<GrapplingHookRopeContainer*>& containers = liveContainers();
+    for (std::set<GrapplingHookRopeContainer*>::iterator it = containers.begin();
+         it != containers.end(); ++it)
+    {
+        if ((*it)->m_soldier == soldier)
+            (*it)->m_soldier = 0;
+    }
 }
 
 void GrapplingHookRopeContainer::addRef() { ++m_refCount; }
@@ -170,6 +215,8 @@ bool GrapplingHookRopeContainer::enter(IPlayer*)
 // . The camera query result is intentionally discarded.
 void GrapplingHookRopeContainer::handleFrameUpdate(float deltaTime)
 {
+    if (!m_soldier)                                  // [CHOSEN, not recovered] see forgetRope
+        return;
     if (!m_soldier->getOccupingPlayer())
         exit();
 
@@ -185,13 +232,17 @@ void GrapplingHookRopeContainer::handleFrameUpdate(float deltaTime)
 }
 
 // . Animation state values are the trigger masks themselves.
+// The new state's message is a held one (IAnimationSystem +0x30, setTriggerMessage - ELF 0x0817eaa0,
+// the same slot AnimationComp::updateOnZooming uses), not a once message (+0x34): the climb bundles
+// loop (Bundle isLooping defaults to true), and a looping bundle whose message is gone stops the
+// next update, so a once message made the climb restart every other frame (the climber flickered).
 void GrapplingHookRopeContainer::setState(AnimationState state)
 {
     m_previousAnimationState = m_animationState;
     m_animationState = state;
     m_activeAnimationSystem->clearTriggerMessage(
         static_cast<unsigned int>(m_previousAnimationState));
-    m_activeAnimationSystem->setTriggerOnceMessage(static_cast<unsigned int>(m_animationState));
+    m_activeAnimationSystem->setTriggerMessage(static_cast<unsigned int>(m_animationState));
     m_animationTime = 0.0f;
 
     if (state == AnimationState_1)
@@ -222,6 +273,8 @@ IObject* GrapplingHookRopeContainer::getCamera()
 // . Remote/no-player state is applied; the local human owns its interpolation.
 void GrapplingHookRopeContainer::setCurrentState(unsigned int segmentIndex, float t)
 {
+    if (!m_rope)                                     // [CHOSEN, not recovered] see forgetRope
+        return;
     if (!m_soldier ||
         !m_soldier->getOccupingPlayer() ||
         m_soldier->getOccupingPlayer() != playerManager->getLocalHumanPlayer())
@@ -405,7 +458,7 @@ void GrapplingHookRopeContainer::handlePlayerInput(IPlayer* player,
             _float400 = use;
         }
 
-        if (_float400 > 0.0f)
+        if (_float400 > 0.0f && m_rope)                 // [CHOSEN] m_rope: see forgetRope
         {
             for (std::vector<RopeLink*>::iterator it = m_rope->m_ropeLinks.begin() + 1;
                  it != m_rope->m_ropeLinks.end() - 1; ++it)
@@ -448,7 +501,7 @@ void GrapplingHookRopeContainer::handlePlayerInput(IPlayer* player,
         _float404 = 0.0f;
         if ((input.mappingFlags & (1ULL << io::PIAction)) != 0)
             _float404 = input.inputs[io::PIAction];
-        if (_float404 != 0.0f)
+        if (_float404 != 0.0f && m_rope)                // [CHOSEN] m_rope: see forgetRope
         {
             const Vec3 position = getAbsolutePosition();
             m_detachPosition = m_rope->getDismountPosition(

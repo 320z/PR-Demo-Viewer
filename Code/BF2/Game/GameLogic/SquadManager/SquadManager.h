@@ -7,6 +7,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 #include "ISquadManager.h"
 #include "Team.h"
@@ -17,6 +18,7 @@ namespace hfe {
 namespace world { class OrderMarker; }
 
 
+class GameEvent;                                     // [CHOSEN] collectSquadManagerStateEvents
 class Squad;                                         // the return of getSquad, below
 
 class SquadManager : public ISquadManager
@@ -39,6 +41,9 @@ public:
     virtual void reset();
     virtual void reAddDynamicSpawnGroups();
     virtual void sendSquadManagerState(int);
+    // [CHOSEN, not recovered] OpenBF2 addition for demo checkpoints: the events
+    // sendSquadManagerState would send, appended to `out` (one reference each) instead.
+    void collectSquadManagerStateEvents(std::vector<GameEvent*>& out);
     virtual bool setSquadName(int, int, int, const std::string&, bool);
     virtual void setIsPrivate(int, int, bool, bool);
     virtual bool setIsAccepted(int, int, bool, OrderType, SquadOrderType, bool);

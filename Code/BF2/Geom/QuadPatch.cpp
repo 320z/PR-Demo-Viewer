@@ -24,6 +24,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <cstdlib>
 #include <new>
 #include <cstdio>
 #include <cstring>
@@ -2027,11 +2028,11 @@ void QuadPatch::drawShadow()
     }
 }
 
-// one call of sub_1018AC00 per dynamic-shadow record of the LightManager; answers
-// whether any range was written. The record vector stays empty while no template carries flag
-// 0x800 (the directional casters' test, XpLightManager.cpp ~1159), so the loop body - unread - is
-// not entered today. objectManager's `castsDynamicShadow` row sets that flag on about 100 stock
-// templates and is held for this reason (RW-261): with it and dynamic shadows on, this stops.
+// one call of sub_1018AC00 per dynamic-shadow record of the LightManager (1176-byte records, end
+// re-read each pass); answers whether any range was written. The records exist only while some
+// template carries flag 0x800 (objectManager's `castsDynamicShadow` row, the directional casters'
+// test in XpLightManager.cpp ~1159). Read from the 1.50 repack RendDX9 (0x1018BCC0), whose code is
+// the retail body at other addresses.
 bool QuadPatch::gatherShadowRanges(void** lockedIndices, int* cursor)
 {
     unsigned char any = 0;
@@ -2040,12 +2041,336 @@ bool QuadPatch::gatherShadowRanges(void** lockedIndices, int* cursor)
     {
         if (!records.first || i >= static_cast<unsigned int>((records.last - records.first) / 1176))
             break;
-        (void)lockedIndices;
-        (void)cursor;
-        RD9_FRONTIER("dice::hfe::geom::QuadPatch::gatherShadowRanges (sub_1018AC00 - the shadow "
-                     "record vs patch range gather into Terrain +0x36C; unread, 3.8 KB)", 0x00);
+        gatherShadowRecordRanges(static_cast<unsigned short*>(*lockedIndices), cursor,
+                                 reinterpret_cast<const unsigned char*>(records.first) + 1176 * i,
+                                 &terrain->m_shadowRanges, terrain->m_shadowExtrusionScale, &any);
     }
     return any != 0;
+}
+
+namespace {
+// sub_10031630 / sub_10031610 (the repack's addresses): the second argument when the first is the
+// smaller, else the first - and the mirror. An unordered pair answers the first / the second.
+inline float shadowMax(float a, float b) { return a < b ? b : a; }
+inline float shadowMin(float a, float b) { return a < b ? a : b; }
+
+// The 24-byte range record drawShadow reads: [0] first index, [1] index count, [2] the shadow
+// record, [3] the culler node, [4] the xz distance from the camera to the shadow box, [5] the
+// patch index.
+struct ShadowRange
+{
+    int                       first;
+    int                       count;
+    const unsigned char*      record;
+    const TerrainCullerNode*  node;
+    float                     cameraDistance;
+    int                       patchIndex;
+};
+static_assert(sizeof(ShadowRange) == 24, "terrain shadow range record is 24 bytes");
+} // namespace
+
+// sub_1018AC00 (retail; read from the 1.50 repack RendDX9's 0x1018ADE0, the same code).
+// The record's light frustum (+0x10), pushed out to farScale times its far distance, gives an xz box;
+// a patch outside it is skipped. Then, per LOD 0..2, each visible culler node of this patch at that
+// LOD that meets the box gets its cells inside the box (snapped outward to the LOD's double step)
+// as triangles: two per cell, or - on a node with crack bits (+0x100) - the edge cells split at the
+// half step toward the coarser neighbour (bit 1 = -z edge, 2 = +z, 4 = -x, 8 = +x). A cell is
+// written only while 6 (plain) or 12 (cracked) indices still fit the buffer; the node's range is
+// recorded either way. Records flagged at +0x448 are skipped.
+void QuadPatch::gatherShadowRecordRanges(unsigned short* indices, int* cursor,
+                                         const unsigned char* record, vc71::vector_layout* ranges,
+                                         float farScale, unsigned char* any)
+{
+    Terrain* const t = terrain;
+    const unsigned int capacity = t->m_indexBufferCount;                          // +0x458
+    const float cellScaleX = t->m_primaryWorldScale.x;                            // +0x14
+    const float cellScaleZ = t->m_primaryWorldScale.z;                            // +0x1C
+    if (record[0x448] != 0)
+        return;
+
+    Frustum frustum(*reinterpret_cast<const Frustum*>(record + 0x10));
+    frustum.setFarDist(frustum.getFarDist() * farScale);
+    // The shipped min/max: the first corner against +-FLT_MAX, then each against the running value;
+    // a max takes the corner unless it is ordered below.
+    float minX = FLT_MAX, maxX = -FLT_MAX, minZ = FLT_MAX, maxZ = -FLT_MAX;
+    for (unsigned int c = 0; c < 8; ++c)
+    {
+        const Vec3& corner = frustum.m_corners[c];
+        if (corner.x < minX) minX = corner.x;
+        if (!(corner.x < maxX)) maxX = corner.x;
+        if (corner.z < minZ) minZ = corner.z;
+        if (!(corner.z < maxZ)) maxZ = corner.z;
+    }
+    if (!(minX < static_cast<float>(scaledXEnd) && static_cast<float>(scaledX) < maxX
+          && minZ < static_cast<float>(scaledZEnd) && static_cast<float>(scaledZ) < maxZ))
+        return;
+
+    for (unsigned int lod = 0; lod < 3; ++lod)
+    {
+        vc71::vector_layout* const visible = t->m_culler->visiblePatches();       // re-read per LOD
+        for (TerrainCullerNode** it = reinterpret_cast<TerrainCullerNode**>(visible->first);
+             it != reinterpret_cast<TerrainCullerNode**>(visible->last); ++it)
+        {
+            const TerrainCullerNode* const node = *it;
+            if (node->patch != this || node->lod != static_cast<int>(lod))
+                continue;
+            const TerrainAabb& b = node->bounds;
+            if (!(minX < b.max.x && b.min.x < maxX && minZ < b.max.z && b.min.z < maxZ))
+                continue;
+
+            // the box clipped to the node, in patch-local world units, snapped outward to 2 << lod
+            int x0 = static_cast<int>(std::floor(shadowMax(minX, b.min.x))) - scaledX;
+            int x1 = static_cast<int>(std::ceil(shadowMin(maxX, b.max.x))) - scaledX;
+            int z0 = static_cast<int>(std::floor(shadowMax(minZ, b.min.z))) - scaledZ;
+            int z1 = static_cast<int>(std::ceil(shadowMin(maxZ, b.max.z))) - scaledZ;
+            const int snap = 2 << lod;
+            x0 -= std::abs(x0 % snap);
+            if (const int r = std::abs(x1 % snap)) x1 += snap - r;
+            z0 -= std::abs(z0 % snap);
+            if (const int r = std::abs(z1 % snap)) z1 += snap - r;
+            // ...then in cells (the scales truncated, as __ftol does)
+            const int cellX = static_cast<int>(cellScaleX);
+            x0 /= cellX;
+            x1 /= cellX;
+            const int cellZ = static_cast<int>(cellScaleZ);
+            z0 /= cellZ;
+            z1 /= cellZ;
+
+            const int pitch = t->m_patchSize + 1;                                 // +0x38
+            // As shipped: the lock is taken when the caller handed no buffer, but the pointer
+            // already loaded is not re-read (drawMain always locks first).
+            if (!indices)
+                t->lockDynamicIndexBuffer();
+            if (any)
+                *any = 1;
+            const int first = *cursor;
+            const int step = 1 << lod;
+            unsigned short* const out = indices;
+#define SHADOW_PUT(v) (out[*cursor] = static_cast<unsigned short>(v))
+
+            if (node->crackMask == 0)
+            {
+                for (int z = z0; z < z1; z += step)
+                    for (int x = x0; x < x1; x += step)
+                    {
+                        if (capacity < static_cast<unsigned int>(*cursor + 6))
+                            goto rangeDone;
+                        const int row = pitch * z;
+                        SHADOW_PUT(row + x); ++*cursor;
+                        const int r1 = row + step + x;
+                        SHADOW_PUT(r1); ++*cursor;
+                        const int row2 = (z + step) * pitch;
+                        SHADOW_PUT(row2 + x); ++*cursor;
+                        SHADOW_PUT(row2 + x); ++*cursor;
+                        SHADOW_PUT(r1); ++*cursor;
+                        SHADOW_PUT(row2 + step + x); ++*cursor;
+                    }
+            }
+            else
+            {
+                const int flags = node->crackMask;
+                const int half = step / 2;
+                const int nodeX0 = (static_cast<int>(b.min.x) - scaledX) / cellX;
+                const int nodeZ0 = (static_cast<int>(b.min.z) - scaledZ) / cellZ;
+                const int nodeX1 = (static_cast<int>(b.max.x) - scaledX) / cellX - step;
+                const int nodeZ1 = (static_cast<int>(b.max.z) - scaledZ) / cellZ - step;
+                for (int z = z0; z < z1; z += step)
+                    for (int x = x0; x < x1; x += step)
+                    {
+                        if (capacity < static_cast<unsigned int>(*cursor + 12))
+                            goto rangeDone;
+                        // The shipped control flow, label for label: every arm ends on the shared
+                        // tails, which write the remaining indices of the cell's last triangle.
+                        int last = z;            // the cell's final index (the shipped z register)
+                        int p1 = 0, rowStep = 0, s17 = 0;
+                        if (z == nodeZ0)
+                        {
+                            if (x == nodeX0 && (flags & 5) == 5)
+                            {
+                                const int row = pitch * z;
+                                SHADOW_PUT(row + x); ++*cursor;
+                                const int topHalf = half + row + x;
+                                SHADOW_PUT(topHalf); ++*cursor;
+                                const int leftHalf = (half + z) * pitch + x;
+                                SHADOW_PUT(leftHalf); ++*cursor;
+                                SHADOW_PUT(topHalf); ++*cursor;
+                                p1 = row + step + x;
+                                SHADOW_PUT(p1); ++*cursor;
+                                rowStep = (step + z) * pitch;
+                                s17 = rowStep + x;
+                                SHADOW_PUT(s17); ++*cursor;
+                                SHADOW_PUT(leftHalf); ++*cursor;
+                                SHADOW_PUT(topHalf); ++*cursor;
+                                goto tailPair;
+                            }
+                            if (x != nodeX1 || (flags & 9) != 9)
+                                goto notTopCorner;
+                            {
+                                const int row = pitch * z;
+                                SHADOW_PUT(row + x); ++*cursor;
+                                const int topHalf = half + row + x;
+                                SHADOW_PUT(topHalf); ++*cursor;
+                                rowStep = (z + step) * pitch;
+                                const int bottomLeft = rowStep + x;
+                                SHADOW_PUT(bottomLeft); ++*cursor;
+                                SHADOW_PUT(topHalf); ++*cursor;
+                                const int topRight = row + step + x;
+                                SHADOW_PUT(topRight); ++*cursor;
+                                SHADOW_PUT(bottomLeft); ++*cursor;
+                                SHADOW_PUT(bottomLeft); ++*cursor;
+                                SHADOW_PUT(topRight); ++*cursor;
+                                s17 = bottomLeft;
+                            }
+                        rightHalf:
+                            p1 = (half + z) * pitch + step + x;
+                            SHADOW_PUT(p1); ++*cursor;
+                            SHADOW_PUT(s17);
+                        tailOne:
+                            ++*cursor;
+                            SHADOW_PUT(p1);
+                            last = rowStep + step + x;
+                        }
+                        else
+                        {
+                        notTopCorner:
+                            if (z != nodeZ1)
+                            {
+                            edges:
+                                if (z == nodeZ0 && (flags & 1) != 0)
+                                {
+                                    const int row = pitch * z;
+                                    SHADOW_PUT(row + x); ++*cursor;
+                                    const int topHalf = half + row + x;
+                                    SHADOW_PUT(topHalf); ++*cursor;
+                                    rowStep = (z + step) * pitch;
+                                    s17 = rowStep + x;
+                                    SHADOW_PUT(s17); ++*cursor;
+                                    SHADOW_PUT(topHalf); ++*cursor;
+                                    p1 = row + step + x;
+                                    SHADOW_PUT(p1); ++*cursor;
+                                    goto tailPair;
+                                }
+                                if (z == nodeZ1 && (flags & 2) != 0)
+                                {
+                                    SHADOW_PUT(pitch * z + x); ++*cursor;
+                                    p1 = pitch * z + step + x;
+                                    SHADOW_PUT(p1); ++*cursor;
+                                    rowStep = (z + step) * pitch;
+                                    SHADOW_PUT(rowStep + x); ++*cursor;
+                                    SHADOW_PUT(rowStep + x); ++*cursor;
+                                    SHADOW_PUT(p1); ++*cursor;
+                                    s17 = half + rowStep;
+                                }
+                                else
+                                {
+                                    if (x != nodeX0 || (flags & 4) == 0)
+                                    {
+                                        if (x == nodeX1 && (flags & 8) != 0)
+                                        {
+                                            SHADOW_PUT(pitch * z + x); ++*cursor;
+                                            const int topRight = pitch * z + step + x;
+                                            SHADOW_PUT(topRight); ++*cursor;
+                                            rowStep = (z + step) * pitch;
+                                            s17 = rowStep + x;
+                                            SHADOW_PUT(s17); ++*cursor;
+                                            SHADOW_PUT(s17); ++*cursor;
+                                            SHADOW_PUT(topRight); ++*cursor;
+                                            goto rightHalf;
+                                        }
+                                        // an interior cell: the plain two triangles
+                                        SHADOW_PUT(pitch * z + x); ++*cursor;
+                                        p1 = pitch * z + step + x;
+                                        SHADOW_PUT(p1); ++*cursor;
+                                        rowStep = (z + step) * pitch;
+                                        SHADOW_PUT(rowStep + x); ++*cursor;
+                                        SHADOW_PUT(rowStep + x);
+                                        goto tailOne;
+                                    }
+                                    SHADOW_PUT(pitch * z + x); ++*cursor;
+                                    p1 = pitch * z + step + x;
+                                    SHADOW_PUT(p1); ++*cursor;
+                                    const int leftHalf = (half + z) * pitch + x;
+                                    SHADOW_PUT(leftHalf); ++*cursor;
+                                    SHADOW_PUT(leftHalf); ++*cursor;
+                                    SHADOW_PUT(p1); ++*cursor;
+                                    rowStep = (z + step) * pitch;
+                                    s17 = rowStep;
+                                }
+                            addX:
+                                s17 = s17 + x;
+                            tailPair:
+                                SHADOW_PUT(s17); ++*cursor;
+                                SHADOW_PUT(s17);
+                                goto tailOne;
+                            }
+                            if (x == nodeX0 && (flags & 6) == 6)
+                            {
+                                SHADOW_PUT(pitch * z + x); ++*cursor;
+                                p1 = pitch * z + step + x;
+                                SHADOW_PUT(p1); ++*cursor;
+                                const int leftHalf = (half + z) * pitch + x;
+                                SHADOW_PUT(leftHalf); ++*cursor;
+                                SHADOW_PUT(leftHalf); ++*cursor;
+                                SHADOW_PUT(p1); ++*cursor;
+                                rowStep = (z + step) * pitch;
+                                SHADOW_PUT(rowStep + x); ++*cursor;
+                                SHADOW_PUT(rowStep + x); ++*cursor;
+                                SHADOW_PUT(p1); ++*cursor;
+                                s17 = half + rowStep;
+                                goto addX;
+                            }
+                            if (x != nodeX1 || (flags & 10) != 10)
+                                goto edges;
+                            {
+                                SHADOW_PUT(pitch * z + x); ++*cursor;
+                                const int topRight = pitch * z + step + x;
+                                SHADOW_PUT(topRight); ++*cursor;
+                                const int row2 = (step + z) * pitch;
+                                SHADOW_PUT(row2 + x); ++*cursor;
+                                const int bottomHalf = half + row2 + x;
+                                SHADOW_PUT(bottomHalf); ++*cursor;
+                                last = (half + z) * pitch + step + x;
+                                SHADOW_PUT(last); ++*cursor;
+                                SHADOW_PUT(row2 + step + x); ++*cursor;
+                                SHADOW_PUT(row2 + x); ++*cursor;
+                                SHADOW_PUT(topRight); ++*cursor;
+                                SHADOW_PUT(bottomHalf); ++*cursor;
+                                SHADOW_PUT(bottomHalf); ++*cursor;
+                                SHADOW_PUT(topRight);
+                            }
+                        }
+                        ++*cursor;
+                        SHADOW_PUT(last);
+                        ++*cursor;
+                    }
+            }
+#undef SHADOW_PUT
+        rangeDone:
+            {
+                // the camera's xz distance to the shadow box: 0 inside, else to the nearer side
+                const float* const camera =
+                    dx9rend::rendererGetRenderViewDup()->getViewMatrixPtr()->m + 12;  // +0x50, +0x64
+                const float cx = camera[0];
+                const float cz = camera[2];
+                float dx;
+                if (cx < minX)       dx = minX - cx;
+                else if (cx > maxX)  dx = cx - maxX;
+                else                 dx = 0.0f;
+                float dz;
+                if (cz < minZ)       dz = minZ - cz;
+                else if (cz > maxZ)  dz = cz - maxZ;
+                else                 dz = 0.0f;
+                ShadowRange range;
+                range.first = first;
+                range.count = *cursor - first;
+                range.record = record;
+                range.node = node;
+                range.cameraDistance = std::sqrt(dx * dx + dz * dz);
+                range.patchIndex = patchIndex;                                    // +0x64
+                vc71::vectorPushBackIn(*ranges, sizeof(ShadowRange), &range);     // sub_100E2DE0
+            }
+        }
+    }
 }
 
 // the Ra water submit: an RaQuadPatchAdapter over this patch's streams, a lighting

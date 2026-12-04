@@ -13,6 +13,8 @@
 #include "../../GameServer/ServerInfo.h"         // allowNoseCam / allowExternalViews
 #include "../../Main/Game.h"                    // retail client keeps the isDedicated() gate
 #include "../../../Scene/Object/PlayerManager.h" // getLocalHumanPlayer
+#include "../../IGame.h"                         // [CHOSEN, not recovered] cockpitViewer
+#include "../../IGameClient.h"
 #include "../../../Physics/HeightmapCluster.h"
 #include "../../../Physics/IPhysicsNode.h"
 #include "../IPlayer.h"
@@ -44,6 +46,19 @@ extern IBase* heightmapCluster;
 // > 0x8AAE090 holds 2.0f and 0x8AAE09C -> 0x8AAE098 holds 0.0f; PE
 // off_8326D0/off_8326D4 have the same reference/value pairs.
 namespace {
+// [CHOSEN, not recovered] The player whose cockpit the camera shows: the local human player or,
+// during demo playback, the player the demo camera shows in first person.
+IPlayer* cockpitViewer()
+{
+    if (IPlayer* const local = playerManager->getLocalHumanPlayer())
+        return local;
+    if (!game || !game->isPlayingDemo())
+        return 0;
+    IGameClient* const client = static_cast<IGameClient*>(game->queryInterface(IID_IGameClient));
+    const int id = client ? client->getDemoFirstPersonPlayerId() : -1;
+    return id >= 0 ? playerManager->getPlayerFromId(id) : 0;
+}
+
 const float& s_chaseDistanceScale = 2.0f;
 const float& s_chaseAccelerationScale = 0.0f;
 // BF2.exe 0x853640 initializes 0x9EBEC4 and binds the reference at 0x9EBEEC.
@@ -632,8 +647,10 @@ bool Camera::setViewMode(CameraViewMode mode, IObject* object, bool force)
         player->setFov(0.0f, 0.0f);
 
     // Notify only when the local human occupies this controlled object.
+    // [CHOSEN, not recovered] During demo playback the player the demo shows in first person takes
+    // the local player's place, so its HUD and vehicle follow that player's view changes.
     IObject* pcoObject = pco ? static_cast<IObject*>(pco->queryInterface(IID_IObject)) : 0;
-    IPlayer* local = playerManager->getLocalHumanPlayer();
+    IPlayer* local = cockpitViewer();
     if (pcoObject && local
         && (pcoObject == local->getVehicle() || pcoObject == local->getDefaultVehicle()))
     {
@@ -1127,7 +1144,7 @@ void Camera::changeSubGeometry(unsigned int viewMode, int subGeom)
         return;
 
     // gate 2 - the whole function is client-only
-    IPlayer* local = playerManager->getLocalHumanPlayer();
+    IPlayer* local = cockpitViewer();                         // [CHOSEN, not recovered] demo first person
     if (!local)
         return;
 
@@ -1384,14 +1401,14 @@ void Camera::handleMessage(TemplateMessage message, IPlayer* player, bool flag)
                 setRecordingValid(true);
                 resetChaseCamera();
             }
-            if (player == playerManager->getLocalHumanPlayer())  // +0x30
+            if (player == cockpitViewer())                      // [CHOSEN] +0x30, demo first person
                 changeSubGeometry(0, 2);
         }
     }
     else if (m == 3)
     {
         setRecordingValid(false);                                // before the player test, as shipped
-        if (player && player == playerManager->getLocalHumanPlayer())
+        if (player && player == cockpitViewer())               // [CHOSEN] demo first person
             changeSubGeometry(0, 3);
     }
     RotationalBundle::handleMessage(message, player, flag);

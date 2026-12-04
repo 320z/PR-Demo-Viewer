@@ -360,6 +360,10 @@ public:
     // Applies decoded remote weapon ammunition state to the player's live weapons.
     void          forceSetRemoteClientAmmo(unsigned int firedMask);
 
+    // [CHOSEN name] The direct byte store GameClient::stepWorld makes after reading a remote
+    // player's firing state (BF2.exe 0x5C056A: mov byte [player+0x234], 0 = ELF +0x204).
+    void          clearRemoteFireLatch() { m_field204 = false; }
+
 private:
     // Non-vtable Player helpers, all attested by their ELF manglings and direct callers. Keeping
     // these private avoids inventing a wider gameplay API for implementation details.
@@ -519,6 +523,9 @@ protected:
     /* +0x1FC */ io::PlayerInputMap m_currentFiringButton; // io::PINone (64) NOT 0
     // Unlockable vehicle tag; null selects decal_defaultPlayerTag.
     /* +0x200 */ const world::IObjectTemplate* m_personalDecalTemplate;   // 0
+    // Remote fire latch: applyNetUpdate sets it when a replicated primary press starts or the
+    // press count moves; GameClient::stepWorld clears it each tick after reading getFiringState,
+    // so a press shorter than an update still reaches the weapon once.
     /* +0x204 */ bool   m_field204;                  // 0
     // Counts rising edges of primary fire, not frames spent firing; replicated to clients.
     /* +0x208 */ int    m_firePressCount;            // 0  [CHOSEN name]

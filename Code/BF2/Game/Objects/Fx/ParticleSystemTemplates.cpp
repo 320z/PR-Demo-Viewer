@@ -257,6 +257,22 @@ float SpriteParticleSystemTemplateBase::getDirectionalScale() const
     return static_cast<geom::IParticleSpriteSystemTemplate*>(m_impl)->getDirectionalScale();
 }
 
+// setLightAffectionFactor / getLightAffectionFactor - ELF 0x8210EC0 (61 B) / 0x8210F10 (27 B).
+void SpriteParticleSystemTemplateBase::setLightAffectionFactor(float value)
+{
+    if (m_impl)
+    {
+        static_cast<geom::IParticleSpriteSystemTemplate*>(m_impl)->setLightAffectionFactor(value);
+        if (m_impl)
+            m_impl->refreshDerivedState();
+    }
+}
+
+float SpriteParticleSystemTemplateBase::getLightAffectionFactor() const
+{
+    return static_cast<geom::IParticleSpriteSystemTemplate*>(m_impl)->getLightAffectionFactor();
+}
+
 void SpriteParticleSystemTemplateBase::setIsStaticSystem(bool value)
 {
     if (m_impl)

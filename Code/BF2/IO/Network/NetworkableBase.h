@@ -25,6 +25,10 @@ public:
     // Returns true when the update being made room for must be absolute rather than a delta.
     bool makeRoomForNextUpdate(bool ghostActive);
 
+    // [CHOSEN, not recovered] OpenBF2 addition for demo checkpoints: how many update records the
+    // ring holds; 0 until the first update after construction or reset.
+    int getValidUpdateCount() const { return m_count; }
+
     // These override pure INetworkable policy hooks at their inherited slots. The other eight pure
     // slots remain abstract here and are implemented by each concrete networkable.
     virtual unsigned int getGhostStateMask() const;      // +0x28

@@ -181,7 +181,25 @@ bool BF2HudManager::filterGameInput(io::GameInput& input)
         } else if (game->isPlayingDemo()) openRadio(true);
         goto commonTail;
     }
-    if (game->isPlayingDemo()) { setMode(0, false); goto commonTail; }
+    if (game->isPlayingDemo()) {
+        // [CHOSEN, not recovered] A demo answers the map keys like a live game: 35 toggles the big
+        // map (mode 2), which then stays up instead of being reset to mode 0, and 36 cycles the
+        // minimap zoom (the arm below, repeated). The map is drawn for the followed player.
+        if (pressed(35)) {
+            toggleHudMode(this, 2);
+        } else if (pressed(36)) {
+            int zoom = static_cast<int>(static_cast<unsigned int>(m_field104->getMapZoom()) + 1u);
+            if (zoom > 2) zoom = 0;
+            m_field104->setMapZoom(zoom);
+            eventManager->postEvent(ECHud, 9, this, 0.0f);
+        }
+        if (getMode() != 2) setMode(0, false);
+        // [CHOSEN, not recovered] With no rose open, a playing demo hides the HUD pointer: it is
+        // otherwise left enabled from start-up, and the demo controls rose now draws a visible
+        // one that only belongs to the rose.
+        if (m_field15c) disablePointer();
+        goto commonTail;
+    }
     if (pressed(35)) {
         auto* player = world::playerManager->getLocalHumanPlayer();
         if (player && player->getIsAlive()) toggleHudMode(this, 2);

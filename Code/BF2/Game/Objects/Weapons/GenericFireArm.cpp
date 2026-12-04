@@ -10,6 +10,8 @@
 #include "AnimationComponents/AnimationComp.h"
 #include "RecoilComponents/WeaponBasedRecoilComp.h"
 #include "ZoomComponents/ZoomComp.h"
+#include "SoundComponents/DefaultSoundComp.h"   // [CHOSEN, not recovered] syncContinuousFireView
+#include "../../IGame.h"                         // [CHOSEN, not recovered] the demo check
 
 #include "../../../AI/AIInterface/AIInstance.h"
 #include "../GenericFireArmTemplate.h"
@@ -603,6 +605,11 @@ void GenericFireArm::handleUpdate(float deltaTime, unsigned int flags)
             updateAcceptStateSyncAtTick(true);
         }
     }
+
+    // [CHOSEN, not recovered] demo first person: a continuous fire sound follows the view.
+    // DefaultSoundComp is the only IWeaponSoundComp.
+    if (m_soundComp && game && game->isPlayingDemo())
+        static_cast<DefaultSoundComp*>(m_soundComp)->syncContinuousFireView();
 
     if (m_fireComp)
     {
@@ -1674,6 +1681,16 @@ void GenericFireArm::doReload()
     if (m_soundComp)     m_soundComp->reload(state);
     if (m_animationComp) m_animationComp->reload(state);
     if (m_targetComp)    m_targetComp->reload(state);
+}
+
+// [CHOSEN, not recovered] Demo playback: the zoom component's tick, run once when a demo starts
+// showing this weapon's player in first person. A player already aiming gets the zoomed geometry
+// (the scope), which the zoom component puts on only in first person, every tick; a paused demo
+// runs no tick until it plays again.
+void GenericFireArm::refreshZoomForDemoView()
+{
+    if (m_zoomComp)
+        m_zoomComp->updateComponent(0.0f, 0u);
 }
 
 // . Draws the weapon: re-arms the 10.0f timer, stamps the deploy-done tick from

@@ -7,11 +7,13 @@
 #include "../Core/WeakPtr.h"
 #include "../Math/Vec3.h"
 #include "IEventListener.h"
+#include "DemoProgressBarLayout.h"
 #include <map>
 #include <string>
 namespace dice { namespace hfe {
 namespace hud { class HudBlinkManager; }
 namespace world { class IObject; class KitTemplate; class WeaponHudCompTemplate; }
+class IGameClient;
 class HudInformationLayer : public IBase, public IEventListener
 {
 public:
@@ -310,8 +312,119 @@ private:
         bool ShowNightVisionGauge; // PE +0x59c
         unsigned char unknown59d[3];
     } m_state;
+    // [CHOSEN, not recovered] OpenBF2 additions after the shipped state, for the demo progress
+    // bar. HUD variables DemoProgressShow, DemoProgress (0..1), DemoElapsedString and
+    // DemoTotalString ("m:ss" or "h:mm:ss"), and DemoProgressMarkerX (the marker's HUD x).
+    bool m_demoProgressShow;
+    float m_demoProgress;
+    const char* m_demoElapsedString;
+    const char* m_demoTotalString;
+    int m_demoProgressMarkerX;
+    // While the demo controls rose (Q) is open: DemoHoverShow, DemoHoverString (the time under the
+    // HUD pointer) and DemoHoverX (the label's HUD x).
+    bool m_demoHoverShow;
+    const char* m_demoHoverString;
+    int m_demoHoverX;
+    // While a demo seek or the timeline pass runs: DemoSeekString (the game's localised
+    // HUD_NEWMAPLOADING + "..."), else empty.
+    const wchar_t* m_demoSeekString;
+    // [CHOSEN, not recovered] The full-width bar: DemoTimeString
+    // ("20:14 / 35:02"); DemoHoverLineShow and DemoHoverLineX, the thin line where a click on the
+    // lanes goes (on the followed player's nearest kill or death within 2 px, else under the
+    // pointer); DemoPausedShow / DemoPlayingShow pick the play or the pause icon; DemoSpeed%iSel
+    // marks the selected speed button (demoSpeedRates).
+    const char* m_demoTimeString;
+    bool m_demoHoverLineShow;
+    int m_demoHoverLineX;
+    int m_demoHoverTick;
+    bool m_demoPausedShow;
+    bool m_demoPlayingShow;
+    bool m_demoSpeedSel[demoBar::speedCount];
+    // [CHOSEN, not recovered] Each team's tickets on the controls'
+    // row, DemoTeam1TicketsString / DemoTeam2TicketsString ("<team> <tickets>"), shown by
+    // DemoTicketsShow (hidden while a seek runs: its "Loading..." takes their place).
+    bool m_demoTicketsShow;
+    const wchar_t* m_demoTicketsString[2];
+    // [CHOSEN, not recovered] DemoCinematicView, the cinematic view
+    // is on (its button is marked; a mod's message nodes can hide on it), and DemoCamSmooth%iSel, the
+    // cinematic camera's smoothing level i (0 = off) is the chosen one.
+    enum { demoSmoothButtons = demoBar::smoothLevels };
+    bool m_demoCinematicView;
+    bool m_demoCamSmoothSel[demoSmoothButtons];
+    // DemoCamRollMode: the free camera's roll mode is on (A and D roll; its button is marked).
+    bool m_demoCamRollMode;
+    void updateDemoProgress(IGameClient* client);
+
+public:
+    // [CHOSEN, not recovered] The bar's markers, from DemoTimeline, each at its event's pixel of
+    // the track (DemoXxx%iX, a HUD x), from fixed pools of nodes:
+    //   above the track, captures: DemoFlag%iShow, a flag in the new owner's colour (DemoFlag%iR/G/B);
+    //   below it, the match: DemoDeathLine%iShow, a short line in track pixel %i in the colour of
+    //     the team that lost most players there (DemoDeathLine%iR/G/B), and DemoVehicle%iShow, a
+    //     one-pixel line in the destroyed vehicle's team colour (DemoVehicle%iR/G/B);
+    //   on a row of its own, the followed player's kills and deaths: DemoKill%iShow, DemoDeath%iShow.
+    // DemoMarkerShow and the description lines say what lies under the hover line while Q is held:
+    // one event per line, line 0 at the bottom; DemoMarkerBox%iShow shows the
+    // box for i + 1 lines. A line is either DemoMarkerLine%iText (centred: a capture or a vehicle)
+    // or a death: DemoMarkerLine%iLeft ("<time> <killer>"), a generic weapon icon
+    // (DemoMarkerLine%iWeaponShow; DemoMarkerLine%iSkullShow when nobody killed the victim) and
+    // DemoMarkerLine%iRight ("<victim> (<team>)").
+    // The counts come from the bar's layout (DemoProgressBarLayout.h).
+    enum { demoTimelinePixels = demoBar::trackWidth, demoFlagSlots = demoBar::flagSlots,
+           demoVehicleSlots = demoBar::vehicleSlots, demoPlayerSlots = demoBar::playerSlots,
+           demoSpeedCount = demoBar::speedCount, demoDescLines = demoBar::descriptionLines };
+    // The tick a click on the bar seeks to for the markers under the pointer (5 s before the first
+    // of them), or -1 when the pointer is over no marker.
+    int demoMarkerSeekTick() const { return m_demoMarkerSeekTick; }
+
+private:
+    bool  m_demoFlagShow[demoFlagSlots];
+    int   m_demoFlagX[demoFlagSlots];
+    float m_demoFlagColor[demoFlagSlots][3];
+    bool  m_demoDeathLineShow[demoTimelinePixels];
+    float m_demoDeathLineColor[demoTimelinePixels][3];
+    bool  m_demoVehicleShow[demoVehicleSlots];
+    int   m_demoVehicleX[demoVehicleSlots];
+    float m_demoVehicleColor[demoVehicleSlots][3];
+    bool  m_demoKillShow[demoPlayerSlots];
+    int   m_demoKillX[demoPlayerSlots];
+    bool  m_demoDeathShow[demoPlayerSlots];
+    int   m_demoDeathX[demoPlayerSlots];
+    bool  m_demoMarkerShow;
+    bool  m_demoDescBoxShow[demoDescLines];
+    const wchar_t* m_demoDescText[demoDescLines];
+    const wchar_t* m_demoDescLeft[demoDescLines];
+    const wchar_t* m_demoDescRight[demoDescLines];
+    bool  m_demoDescWeaponShow[demoDescLines];
+    bool  m_demoDescSkullShow[demoDescLines];
+    int   m_demoMarkerSeekTick;
+    // What the columns were built from: rebuilt when one of these changes.
+    unsigned int m_demoTimelineVersion;
+    int   m_demoTimelineTotal;
+    int   m_demoTimelineFollowed;
+    std::string m_demoTimelineFollowedName;
+    void updateDemoTimeline(IGameClient* client, int total);
+    void updateDemoMarkerHover(int total);
     friend struct HudInformationLayerFixture;
 };
+
+// [CHOSEN, not recovered] OpenBF2 addition: the demo progress bar's position (0..1) under the HUD
+// pointer; false when the pointer is not over the bar. demo.seekDemoToPointer reads it.
+bool demoProgressFractionAtPointer(float* fraction);
+// [CHOSEN, not recovered] The HUD pointer position (centred coordinates), read before a demo seek
+// resets the world and written back after it: the world reset replays the join's HUD events, and
+// BF2HudManager::enablePointer re-centres the pointer when its mode comes back.
+bool demoHudPointerRaw(float* x, float* y);
+void setDemoHudPointerRaw(float x, float y);
+// [CHOSEN, not recovered] OpenBF2 addition, in GameClient.cpp: the demo speed the viewer chose
+// (simulation rate percent), which a pause keeps and the next play resumes at.
+int  demoPlaybackSpeed();
+void setDemoPlaybackSpeed(int percent);
+// [CHOSEN, not recovered] OpenBF2 addition, in GameClient.cpp: the demo viewer's cinematic view
+// (no message texts on screen); false outside demo playback.
+bool demoCinematicView();
+void setDemoCinematicView(bool on);
+void applyDemoCinematicNametags(bool cinematic);   // [CHOSEN, not recovered] GameClient.cpp
 } }
 #endif
 #endif

@@ -2,6 +2,7 @@
 #include "ZUtil.h"
 #include "Stream/IStream.h"
 #include "../Core/Debug.h"
+#include "../Core/Ids.h"                 // [CHOSEN] IID_INonlinearStream - checkpoints
 #include "zlib.h"
 #include <cstring>
 #include <new>
@@ -99,6 +100,72 @@ unsigned int ZReader::read(void* buffer, unsigned int size)
 bool ZReader::eof() const
 {
     return m_eof || !m_stream;
+}
+
+// [CHOSEN, not recovered] demo checkpoints - see ZUtil.h.
+ZReaderSnapshot::ZReaderSnapshot()
+    : zstream(0), sourcePosition(-1), eof(false), inputExhausted(false)
+{
+}
+
+ZReaderSnapshot::~ZReaderSnapshot()
+{
+    if (zstream)
+    {
+        inflateEnd(zstream);
+        ::operator delete(zstream);
+    }
+}
+
+std::shared_ptr<ZReaderSnapshot> ZReader::snapshot() const
+{
+    if (!m_stream || !m_zstream)
+        return std::shared_ptr<ZReaderSnapshot>();
+    INonlinearStream* const seekable =
+        static_cast<INonlinearStream*>(m_stream->queryInterface(IID_INonlinearStream));
+    if (!seekable)
+        return std::shared_ptr<ZReaderSnapshot>();
+    const int position = seekable->getPosition();
+    if (position < 0)
+        return std::shared_ptr<ZReaderSnapshot>();
+    std::shared_ptr<ZReaderSnapshot> snap(new ZReaderSnapshot);
+    snap->zstream = static_cast<z_stream_s*>(::operator new(sizeof(z_stream)));
+    std::memset(snap->zstream, 0, sizeof(z_stream));
+    if (inflateCopy(snap->zstream, m_zstream) != Z_OK)
+    {
+        ::operator delete(snap->zstream);
+        snap->zstream = 0;
+        return std::shared_ptr<ZReaderSnapshot>();
+    }
+    if (m_zstream->avail_in)
+        snap->pendingInput.assign(m_zstream->next_in, m_zstream->next_in + m_zstream->avail_in);
+    snap->sourcePosition = position;
+    snap->eof = m_eof;
+    snap->inputExhausted = m_inputExhausted;
+    return snap;
+}
+
+bool ZReader::restore(const ZReaderSnapshot& snap)
+{
+    if (!m_stream || !m_zstream || !snap.zstream || snap.pendingInput.size() > m_bufferSize)
+        return false;
+    INonlinearStream* const seekable =
+        static_cast<INonlinearStream*>(m_stream->queryInterface(IID_INonlinearStream));
+    if (!seekable)
+        return false;
+    seekable->seek(SEEKORIGIN_BEGIN, snap.sourcePosition);
+    if (seekable->getPosition() != snap.sourcePosition)
+        return false;
+    inflateEnd(m_zstream);
+    if (inflateCopy(m_zstream, snap.zstream) != Z_OK)
+        return false;
+    if (!snap.pendingInput.empty())
+        std::memcpy(m_buffer, &snap.pendingInput[0], snap.pendingInput.size());
+    m_zstream->next_in = m_buffer;
+    m_zstream->avail_in = static_cast<uInt>(snap.pendingInput.size());
+    m_eof = snap.eof;
+    m_inputExhausted = snap.inputExhausted;
+    return true;
 }
 
 // ZWriter

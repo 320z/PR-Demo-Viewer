@@ -19,6 +19,7 @@ namespace hfe {
 class ClientConnection;                          // Game/Common/ClientConnection.h
 class StatsMonitor;                              // Game/Main/StatsMonitor.h
 class DemoRecorder;                              // Game/DemoRecorder/DemoRecorder.h
+struct DemoCheckpoint;                           // Game/DemoRecorder/DemoCheckpoints.h - [CHOSEN]
 class PlayerAction;                              // Game/Common/PlayerAction.h - queueLocalAction
 namespace io {
     class BitStream;
@@ -114,6 +115,11 @@ public:
     virtual void setPause(bool paused);
     virtual bool getPause();
     virtual bool isDemoAtEnd();
+    virtual bool getDemoPlaybackPosition(int* elapsedTicks, int* totalTicks);   // [CHOSEN, not recovered]
+    virtual void seekDemo(float seconds);                                        // [CHOSEN, not recovered]
+    virtual bool getDemoSeekTarget(int* targetTicks);                            // [CHOSEN, not recovered]
+    virtual bool getDemoViewTransform(Mat4* out);                                // [CHOSEN, not recovered]
+    virtual int  getDemoFirstPersonPlayerId();                                   // [CHOSEN, not recovered]
     virtual void slot6C(int a, int b);
     virtual bool getDisconnectRequested();
     virtual bool getIsReady();
@@ -150,6 +156,17 @@ public:
     // reset, and - only while client-side prediction is on - the local vehicle's collision step
     // and the position latch at ds:0x9ED5D8.
     bool stepLocalPrediction(float dt);
+    void stepWorldForSeek(float dt);                       // [CHOSEN, not recovered] demo seeking
+    bool rewindDemoForSeek();                              // [CHOSEN, not recovered] demo seeking
+    // [CHOSEN, not recovered] demo checkpoints (Game/DemoRecorder/DemoCheckpoints.h): the rewind
+    // of a seek restores the nearest checkpoint at or before the target when there is one, and
+    // a checkpoint is taken once per interval of world ticks during playback and seeks.
+    bool rewindOrRestoreForSeek();
+    bool rewindOrRestoreForSeekInner();
+    bool restoreDemoCheckpointForSeek(const DemoCheckpoint& checkpoint);
+    void captureDemoCheckpointIfDue();
+    bool demoCheckpointDueSoon() const;
+    void updateDemoTimelinePrepass();                      // [CHOSEN, not recovered] the bar's markers
     bool stepWorld(float dt);                              //   [INFERRED] name - shared with
                                                            //   GameServer's TU neighbourhood, this is ITS entry
 

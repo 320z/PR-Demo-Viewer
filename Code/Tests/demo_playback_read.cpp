@@ -312,6 +312,15 @@ int syntheticCheck()
     check(rec.getHeader()->version == 3153, "header version");
     check(rec.getHeader()->serverName == "check server", "header server name");
     check(rec.getHeader()->mapName == "strike_at_karkand", "header map name");
+
+    // [CHOSEN, not recovered] the progress-bar range: timed frames 1000..1005, the initial-state
+    // frames and the special packet ignored, the end marker repeating the last tick.
+    int elapsed = -1;
+    int total = -1;
+    check(rec.progressFirstTick == 1000 && rec.progressLastTick == 1005,
+          "the scan finds the first and last timed ticks");
+    check(rec.getPlaybackPosition(&elapsed, &total) && elapsed == 0 && total == 5,
+          "before the clock syncs the position is the start");
     checkRigBeforePlayback(rec);
 
     unsigned int empty = 0;
@@ -329,6 +338,8 @@ int syntheticCheck()
     // 1000 is synced, 1001 needs one empty answer, 1005 four more.
     check(empty == 5, "empty answers while waiting for future ticks");
     check(rec.endOfStream, "end of stream latched");
+    check(rec.getPlaybackPosition(&elapsed, &total) && elapsed == 5 && total == 5,
+          "after the end the position is the whole length");
     check(!rec.readData(WorldPref::getTickCount(), 0), "reads after the end fail without touching the stream");
     check(rec.renderType == 0, "InitialState leaves a non-render playback alone");
     check(rec.demoSpectatorCamera->m_playbackMode == false, "rig left in user mode");
@@ -350,6 +361,8 @@ int syntheticCheck()
     check(rec.demoSpectatorCamera != 0 && rec.demoSpectatorCamera != oldRig,
           "restartPlayback built a new rig");
     check(!rec.playbackTickSynced && !rec.endOfStream, "restartPlayback cleared the stream state");
+    check(rec.progressFirstTick == 1000 && rec.progressLastTick == 1005,
+          "restartPlayback scanned the range again");
     unsigned int emptyAgain = 0;
     const std::vector<Delivery> again = drain(rec, &emptyAgain);
     check(again.size() == frames.size(), "every packet delivered again after the restart");
@@ -377,6 +390,8 @@ int realDemo(const std::string& demoPath)
     const DemoHeader* h = rec.getHeader();
     std::printf("version     : %d\nserverName  : %s\ndateTime    : %s\nmapName     : %s\n",
                 h->version, h->serverName.c_str(), h->dateTime.c_str(), h->mapName.c_str());
+    std::printf("scan range  : %d..%d (%d s)\n", rec.progressFirstTick, rec.progressLastTick,
+                (rec.progressLastTick - rec.progressFirstTick) / 30);
 
     unsigned int empty = 0;
     const std::vector<Delivery> got = drain(rec, &empty);

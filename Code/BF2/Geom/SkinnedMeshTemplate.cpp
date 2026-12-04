@@ -1368,15 +1368,70 @@ unsigned int SkinnedMeshTemplate::getClassId() const
     return 0x870CA652u;
 }
 
-void SkinnedMeshTemplate::setLodDistance(int, int, float)
+// PE 0x1010FAA0. Read from the 1.50 repack's RendDX9.dll (0x10110070 there), which carries this
+// body unchanged: BundledMeshTemplate::setLodDistance over this class's geom records (+0xDC,
+// 32 bytes each, the lod-switch floats at +0x10). Loaded: the lod index is shifted down by the
+// lods readLods skipped (+0x70) and a skipped lod is ignored. Not loaded: the base's +0x60
+// vector<vector<float>> grows (no default fill, unlike StaticMesh) and readLods takes it from there.
+// "GeometryTemplate.setSubGeometryLodDistance" reaches it for every kit geometry.
+void SkinnedMeshTemplate::setLodDistance(int geom, int lod, float distance)
 {
-    RD9_FRONTIER("dice::hfe::geom::SkinnedMeshTemplate::setLodDistance (PE 0x1010FAA0)", 0x30);
+    if (geom < 0 || lod < 0 || distance < 0.0f)
+    {
+        ::renddx9abi::logf("SkinnedMeshTemplate.cpp: Negative subgeometry lodswitch or distance %s",
+                           m_name.c_str());
+        return;
+    }
+
+    const unsigned int geomCount = m_vector0DC.first
+        ? static_cast<unsigned int>((m_vector0DC.last - m_vector0DC.first) >> 5) : 0u;
+    if (geomCount != 0)
+    {
+        if (static_cast<unsigned int>(geom) >= geomCount)
+        {
+            ::renddx9abi::logf("SkinnedMeshTemplate.cpp:263:  Invalid Subgeometry %s", m_name.c_str());
+            return;
+        }
+        vc71::vector_layout& distances = *reinterpret_cast<vc71::vector_layout*>(
+            reinterpret_cast<unsigned char*>(m_vector0DC.first) + 32 * geom + 0x10);
+        const int skipped = reinterpret_cast<const int*>(m_geomInts.first)[geom];
+        const int stored = distances.first
+            ? static_cast<int>((distances.last - distances.first) >> 2) : 0;
+        if (lod >= skipped + stored)
+        {
+            ::renddx9abi::logf("SkinnedMeshTemplate.cpp:271:  Invalid lodSwitch %s", m_name.c_str());
+            return;
+        }
+        if (lod >= skipped)
+            reinterpret_cast<float*>(distances.first)[lod - skipped] = distance;
+        return;
+    }
+
+    const unsigned int outerSize = m_lodDistances.first
+        ? static_cast<unsigned int>((m_lodDistances.last - m_lodDistances.first) >> 4) : 0u;
+    if (outerSize < static_cast<unsigned int>(geom + 1))
+        vectorResizeRaw(m_lodDistances, static_cast<unsigned int>(geom + 1),
+                        sizeof(vc71::vector_layout), &kEmptyNestedVector);
+    vc71::vector_layout& inner = reinterpret_cast<vc71::vector_layout*>(m_lodDistances.first)[geom];
+    const float kZero = 0.0f;
+    const unsigned int innerSize = inner.first
+        ? static_cast<unsigned int>((inner.last - inner.first) >> 2) : 0u;
+    if (innerSize < static_cast<unsigned int>(lod + 1))
+        vectorResizeRaw(inner, static_cast<unsigned int>(lod + 1), sizeof(float), &kZero);
+    reinterpret_cast<float*>(inner.first)[lod] = distance;
 }
 
-float SkinnedMeshTemplate::getLodDistance(int, int)
+// PE 0x1010EB10 (repack 0x1010F0E0): the loaded geom's stored float, unshifted like the other
+// templates' getters. [INFERRED] the not-loaded value: -1 as in BundledMesh and StaticMesh.
+float SkinnedMeshTemplate::getLodDistance(int geom, int lod)
 {
-    RD9_FRONTIER("dice::hfe::geom::SkinnedMeshTemplate::getLodDistance (PE 0x1010EB10)", 0x34);
-    return 0.0f;
+    if (m_vector0DC.first && ((m_vector0DC.last - m_vector0DC.first) >> 5) != 0)
+    {
+        const vc71::vector_layout& distances = *reinterpret_cast<const vc71::vector_layout*>(
+            reinterpret_cast<const unsigned char*>(m_vector0DC.first) + 32 * geom + 0x10);
+        return reinterpret_cast<const float*>(distances.first)[lod];
+    }
+    return -1.0f;
 }
 
 unsigned int SkinnedMeshTemplate::getMemoryUsage(int)

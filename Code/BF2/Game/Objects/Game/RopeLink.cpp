@@ -46,7 +46,8 @@ Vec3 RopeLink::getMidpoint()
 
 // . Hook links place their model 60 percent along the segment and retain its forward
 // direction; ordinary links use the midpoint and reverse it. Both construct the same orthonormal
-// frame, exchange its first/third rows with the shipped sign flip, and raise the model by 0.05.
+// frame, exchange its first/third rows with the shipped sign flip, replace the first row with the
+// raw segment vector, and raise the model by 0.05.
 void RopeLink::setTransformation()
 {
     const Vec3 start = m_startParticle->m_position;
@@ -123,6 +124,15 @@ void RopeLink::setTransformation()
     transformation.m[8] = firstRow.x;
     transformation.m[9] = firstRow.y;
     transformation.m[10] = firstRow.z;
+    // Then the first row is overwritten with the unnormalized start-to-end vector: the link's model
+    // lies along the segment and spans its length. Both images store it right after the row
+    // exchange (ELF 0x81A5200 local_9c[0..2] = the raw delta before Mat4::rotScale; BF2.exe
+    // 0x600265, m[0..2] = [EBP-0x1C..-0x14] before 0x6D94A0), which leaves the exchanged first row
+    // dead. Without it each link kept the basis's unit row, whose direction loses its component
+    // along `up` - links on a sloped or diagonal run pointed off the rope.
+    transformation.m[0] = rawDirection.x;
+    transformation.m[1] = rawDirection.y;
+    transformation.m[2] = rawDirection.z;
 
     const float scale = getTemplate()->getClassID() == CID_HookLinkTemplate ? 2.5f : 1.0f;
     transformation.m[0] *= scale;

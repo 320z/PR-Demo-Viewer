@@ -58,8 +58,10 @@ template<class R> R slot(void* p,unsigned int offset)
     return reinterpret_cast<Fn>((*reinterpret_cast<void***>(p))[offset/4])(p);
 }
 unsigned int frameOrdinal() { return slot<unsigned int>(dx9rend::g_rendererBase,0x54); }
+// [CHOSEN, not recovered] Retail asks for the local human player; getViewPlayer answers the same,
+// or during a demo the player shown in first person, whose cockpit then draws as the local one's.
 world::IPlayer* localPlayer()
-{ return reinterpret_cast<world::PlayerManager*>(playerManager)->getLocalHumanPlayer(); }
+{ return reinterpret_cast<world::PlayerManager*>(playerManager)->getViewPlayer(); }
 
 // query this object first, then each parent. Native Object storage is a
 // source layout; the retail DLL adapter uses its attested +28 parent link.

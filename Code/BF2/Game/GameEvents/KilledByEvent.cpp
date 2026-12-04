@@ -3,6 +3,7 @@
 #include <cstring>                               // memset
 
 #include "../IGame.h"                            // game->queryInterface(IID_IGameServer)
+#include "../DemoRecorder/DemoTimeline.h"        // [CHOSEN, not recovered] the demo bar's markers
 #include "../GameLogic/Player.h"                 // getPlayer - the identity function
 #include "../Objects/IObject.h"                  // getTemplate
 #include "../Objects/IObjectTemplate.h"          // getClassID
@@ -50,6 +51,10 @@ int KilledByEvent::getType() const
 void KilledByEvent::executeClient()
 {
     eventManager->postEvent(ECGameLogic, NOTIFY_KILLED_BY, &m_data, 0.0f);        // +0x14
+    // [CHOSEN, not recovered] the demo timeline's kill markers; the HUD reads the third byte as
+    // "there is a killer", as here.
+    demoTimelineKill(m_data.killerPlayerId, m_data.isKillerPlayerAlive, m_data.victimPlayerId,
+                     m_data.someObjTemplateId, m_data.vehicleTemplateId);
 
     world::IPlayer* found =
         world::playerManager->getPlayerFromId(m_data.victimPlayerId);             // +0x20

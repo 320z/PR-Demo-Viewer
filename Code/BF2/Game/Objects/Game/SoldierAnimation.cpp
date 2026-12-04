@@ -1268,6 +1268,7 @@ inline void normalizeHitDirection(Vec3& v)
 
 // applyExplosionForce - 0x81B6E80, 105 B. Stored, not applied: enableRagDoll hands m_explosionForce
 // to the new ragdoll as the front-hit force (-2), and triggerDieAnimation lets it override the
+extern bool g_demoLocalRagDolls;              // [CHOSEN] demo seeks: ragdolls simulate locally
 // last-hit force. Ignored while an existing ragdoll is asleep (+0x19). Return type [CHOSEN] void.
 void Soldier::applyExplosionForce(const Vec3& force)
 {
@@ -1278,6 +1279,35 @@ void Soldier::applyExplosionForce(const Vec3& force)
     m_explosionForce.y = force.y * k;
     m_explosionForce.z = k * force.z;
     m_explosionForceTime = 0.5f;                                             // +0x250
+}
+
+// [CHOSEN, not recovered] Set by GameClient while a demo seek runs - see enableRagDoll.
+bool g_demoLocalRagDolls = false;
+
+bool Soldier::demoBodyPosition(Vec3& out) const
+{
+    if (!m_ragDoll)
+        return false;
+    out = m_ragDoll->m_position;
+    return true;
+}
+
+void Soldier::demoRestartDeath(const Vec3* position)
+{
+    if (m_ragDoll)
+        return;
+    m_isManDown = 0;                             // the latch this restart consumes
+    if (position)
+    {
+        Mat4 transform = getAbsoluteTransformation();
+        transform.m[12] = position->x;
+        transform.m[13] = position->y;
+        transform.m[14] = position->z;
+        setAbsoluteTransformation(transform);
+    }
+    triggerDieAnimation();
+    if (m_ragDoll)
+        m_ragDoll->setIsClient(false);           // no network state will come for it - see above
 }
 
 void Soldier::wakeUpRagdoll()
@@ -1324,7 +1354,11 @@ void Soldier::enableRagDoll()
                                                       *m_collisionSkeleton);
 
     IPlayer* const player = getOccupingPlayer();
-    if (!gameLogic->isServer() && player)
+    // [CHOSEN, not recovered] Not while a demo seek runs (g_demoLocalRagDolls): a client ragdoll
+    // waits for the server's ragdoll state before it simulates at all (RagDoll's first-net-state
+    // gate), and a seek reads that state before the ragdoll exists, so the body would stand in its
+    // first pose for good. During a seek the ragdoll simulates locally from the start.
+    if (!gameLogic->isServer() && player && !g_demoLocalRagDolls)
         m_ragDoll->setIsClient(true);
 
     if (m_explosionForce.x * m_explosionForce.x + m_explosionForce.y * m_explosionForce.y

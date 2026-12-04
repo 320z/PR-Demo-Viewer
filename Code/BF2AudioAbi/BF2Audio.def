@@ -13,6 +13,10 @@
 ; NOTHING ELSE MAY BE ADDED HERE. The two-export surface IS the sound ABI: everything else crosses
 ; through the ISoundEngine table getSoundEngine() answers with (Code/BF2/Sound/NullSound.h) and the
 ; ISoundFileIO / ISoundTrace / IProfilerClient objects the client hands back through it.
+; [CHOSEN, not recovered] Demo viewer exception: openbf2SetDemoSeekQuiet, an OpenBF2
+; addition the demo viewer's seek calls (BfSoundEngine.cpp). BF2.exe looks it up by name with
+; GetProcAddress and plays on without it, so the retail DLL still loads.
 EXPORTS
     getSoundEngine        @1
     shutdownSoundEngine   @2
+    openbf2SetDemoSeekQuiet @3

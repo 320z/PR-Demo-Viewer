@@ -21,6 +21,7 @@
 #include "HudChat.h"
 #include "HudMessages.h"
 #include "HudColors.h"
+#include "DemoViewerHud.h"
 #include "../Core/Debug.h"
 #include "../Core/EventManager.h"
 #include "../External/BFMeme/Data.h"
@@ -186,7 +187,10 @@ bool BF2HudManager::init()
     registerHudEvents();
     if (m_field0fc) {
         ref2System->loadMenu("Menu/InGame",nullptr);
-        runHudScript("Menu/HUD/HudSetup/HudSetupMain.con");
+        const char* const hudScript = "Menu/HUD/HudSetup/HudSetupMain.con";
+        runHudScript(hudScript);
+        // [CHOSEN, not recovered] OpenBF2's demo viewer HUD, unless the game's content has it.
+        addDemoViewerHudContent(*m_field0fc, *ref2System, hudScript);
         runHudScript("Menu/Nametag/nametags.con");
         const int texture=ref2System->loadTexture("Ingame/GeneralIcons/full.tga",true);
         ref2System->setDefaultTexture(texture);

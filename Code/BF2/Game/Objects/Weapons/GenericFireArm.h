@@ -202,6 +202,8 @@ public:
     virtual int   getNetworkSafeItemIndex() const;
     virtual void  setNetworkSafeItemIndex(int);
     virtual void  enableWeapon();
+    // [CHOSEN, not recovered] demo playback: runs the zoom component's tick once (see the .cpp).
+    void  refreshZoomForDemoView();
     virtual void  disableWeapon();
     virtual bool  getDisableOnFire();
     virtual float getVelocity() const;

@@ -17,6 +17,7 @@
 #include "../Game/Objects/IObjectTemplate.h"  // getClassID / queryInterface on m_template
 #include "../Core/EventManager.h"            // postEvent (ECHud 0x1F)
 #include "../Game/IEventListener.h"          // ECHud
+#include "../Game/IGame.h"                   // [CHOSEN, not recovered] isPlayingDemo
 #include <cmath>                             // ceil (MSVCR71 import 87F5F4)
 #include "../Game/Objects/GameLogicComp/IArmorGLComp.h"  // getHitPoints / getMaxHitPoints
 #include "../Physics/IPhysicsNode.h"          // getPositionalSpeed (PE +0x5C = ELF +0x60)
@@ -194,7 +195,7 @@ void HudVehicleInformation::updateLayout()
 // Refreshes the player information shown in the vehicle HUD.
 void HudVehicleInformation::updatePlayerInformation(world::IObject* soldier)
 {
-    world::IPlayer* const player = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* const player = hudViewPlayer();
     if (!player) return;
     if (!soldier) return;
 
@@ -279,7 +280,7 @@ void HudVehicleInformation::updatePlayerInformation(world::IObject* soldier)
     }
 
     // night vision, then the squad badge -----------------------------------------------
-    world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();  // a fresh fetch
+    world::IPlayer* const local = hudViewPlayer();  // a fresh fetch
     if (local) {
         m_nightVisionGauge = local->getNormalizedNightVisionPower();            // IPlayer +0x2D4
         m_nightVisionGaugeShow = m_nightVisionGauge != 1.0f;
@@ -430,7 +431,7 @@ void HudVehicleInformation::updateVehicleInformation(world::IObject* vehicle, fl
     else
         m_turretIconShow = false;
 
-    world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* const local = hudViewPlayer();
     if (!local || vehicle == local->getDefaultVehicle())               // IPlayer PE +0xA0
     {
         m_vehiclePassengersShow = false;                               // +0x24E
@@ -451,7 +452,12 @@ void HudVehicleInformation::updateVehicleInformation(world::IObject* vehicle, fl
     if (!pco)
         return;
 
-    if (m_field244 != pco->getIsSprinting())                           // +0x244 / ipco +0xF8
+    // [CHOSEN, not recovered] During a demo the vehicle's sprint - an
+    // aircraft's afterburner - does not reach the HUD, which keeps the aircraft's weapon HUD (it
+    // hides while sprinting). A demo records only the pilot's afterburner key; the client's own
+    // afterburner of a remote vehicle switched on and off, and the HUD blinked with it.
+    if (!(game && game->isPlayingDemo())
+        && m_field244 != pco->getIsSprinting())                        // +0x244 / ipco +0xF8
     {
         m_field244 = pco->getIsSprinting();                            // asked again
         eventManager->postEvent(ECHud, 0x1F, 0, 0.0f);
@@ -491,7 +497,7 @@ void HudVehicleInformation::updateVehicleAngles(world::IObject* vehicle)
                  formatString("%i", static_cast<int>(std::ceil(         // ds:89E620
                      static_cast<double>(m.m[13]) - static_cast<double>(seaLevel)))).c_str());
 
-    world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();   // PlayerManager +0x30
+    world::IPlayer* const local = hudViewPlayer();   // PlayerManager +0x30
     if (local && vehicle != local->getDefaultVehicle())                 // IPlayer PE +0xA0
     {
         // 440060 is the walk-UP-the-parents search for IID_IPlayerControlObject - the same loop
@@ -575,7 +581,7 @@ void HudVehicleInformation::updateVehicleAngles(world::IObject* vehicle)
 // Updates icons for occupants and available vehicle positions.
 void HudVehicleInformation::updateOccupantIcons(world::IObject* vehicle)
 {
-    world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* const local = hudViewPlayer();
 
     world::IObject* const root = world::getRootParent(vehicle);
     if (!root)
@@ -698,7 +704,7 @@ void HudVehicleInformation::setupVehicle(world::IObject* vehicle)
         collectedNames[slot] = static_cast<char*>(::operator new(size));
         std::memcpy(collectedNames[slot], text.c_str(), size);
 
-        world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
+        world::IPlayer* const local = hudViewPlayer();
         if (!local)
         {
             ++occupied;          // the row still counts, it just has no tint
@@ -896,7 +902,7 @@ void dispatchHudMapApplyVehicleZoom(meme::Bf2MenuMapNode* map)
         return;
 
     const int type = hudManager->getPlayerVehicleType(              // hudManager vt +0x74
-        world::playerManager->getLocalHumanPlayer());               // PlayerManager +0x30
+        hudViewPlayer());               // PlayerManager +0x30
     if (type < 0 || static_cast<unsigned int>(type) >= 40u)         // `jl` / `jae 0x28`
         return;
 

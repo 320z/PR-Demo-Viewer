@@ -95,8 +95,9 @@ bool ZoomComp::is1P() const
     IPlayer* const player = firearm()->getPlayer();
     if (!player)
         return false;
-    if (player != playerManager->getLocalHumanPlayer())
-        return false;
+    // [CHOSEN, not recovered] Retail also returned false for a player who is not the local one;
+    // hasFirstPersonView already does, except for the player a demo shows in first person, whose
+    // zoom (scope geometry, effects) then behaves as the local player's.
     return player->hasFirstPersonView();
 }
 

@@ -7,6 +7,7 @@
 #include <list>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "../../../Core/IBase.h"
 #include "../../../Core/Ids.h"      // IID_IBase, IID_ISpawnManager (0xC486/50310) - queryInterface
@@ -14,6 +15,7 @@
 namespace dice {
 namespace hfe {
 
+class GameEvent;                                     // [CHOSEN] collectSpawnGroupCreateEvents
 class ISpawnPoint;
 class ISpawnGroup;
 namespace world { class IPlayer; }
@@ -75,6 +77,9 @@ public:
     ISpawnGroup* getCreateSpawnGroup(unsigned int groupId, unsigned int netId, bool clientCreated);
     void _removeGroup(int groupId, bool clientRemoved);
     bool createSpawnGroupOnClients(int connectionId, ISpawnGroup* group);   //  (-1 = all)
+    // [CHOSEN, not recovered] OpenBF2 addition for demo checkpoints: the CreateSpawnGroupEvent
+    // createAllSpawnGroupsOnClient would send for each group, appended to `out` instead.
+    void collectSpawnGroupCreateEvents(std::vector<GameEvent*>& out);
     void removeSpawnGroupOnClients(int connectionId, ISpawnGroup* group);
     void listSpawnGroups();                                              // console
 

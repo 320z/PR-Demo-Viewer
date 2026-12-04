@@ -482,6 +482,25 @@ struct GameTemplateConsoleAccess
     {
         playerControlObject()->m_positionalSpeedModifier = modifier;
     }
+
+    // groundContactVolume / damagedAmbientSoundLimit - ELF ConsoleClass1079 / 1080 (executors
+    // 0x863BDA0 / 0x863C220): plain float fields (ELF +0x2F4 / +0x2F8), the set clamped to [0, 1]
+    // with an unordered compare that sends NaN to 0 (start at 0, take the value only when
+    // 0 <= v, then cap at 1).
+    static float clampUnit(float v)
+    {
+        float r = 0.0f;
+        if (0.0f <= v)
+            r = v > 1.0f ? 1.0f : v;
+        return r;
+    }
+    static float getGroundContactVolume() { return playerControlObject()->m_groundContactVolume; }
+    static void  setGroundContactVolume(float v) { playerControlObject()->m_groundContactVolume = clampUnit(v); }
+    static float getDamagedAmbientSoundLimit() { return playerControlObject()->m_damagedAmbientSoundLimit; }
+    static void  setDamagedAmbientSoundLimit(float v)
+    {
+        playerControlObject()->m_damagedAmbientSoundLimit = clampUnit(v);
+    }
     static int getAutoUseAbility() { return playerControlObject()->m_autoUseAbility ? 1 : 0; }
     static void setAutoUseAbility(int value) { playerControlObject()->m_autoUseAbility = value != 0; }
     // ConsoleClass1043 / 1044 (see the binding block): both executors read and store the template
@@ -966,6 +985,26 @@ BF2_CONSOLE_PROPERTY_FN(exitSpeedMod, float,
                         getActiveTemplate(CID_PlayerControlObjectTemplate) != 0,
                         GameTemplateConsoleAccess::getExitSpeedMod(),
                         GameTemplateConsoleAccess::setExitSpeedMod, kObjTemplGameConsoleTag)
+
+// Four PlayerControlObjectTemplate rows (ELF static initialiser 0x8582C10, gate
+// getActiveTemplate(CID_PlayerControlObjectTemplate) for all four): the muffling inside vehicles
+// (listenerObstruction), the damaged ambient sound cut-off, the ground contact sound and the
+// first-person draw opt-out.
+// listenerObstruction - ConsoleClass1078, executor 0x863B930: vtable +0x228 get / +0x22C set
+// (the setter clamps to [0, 1]).
+BF2_CONSOLE_PROPERTY(listenerObstruction, float, GameTemplateConsoleAccess::playerControlObject(),
+                     setListenerObstruction, getListenerObstruction, kObjTemplGameConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(groundContactVolume, float,
+                        getActiveTemplate(CID_PlayerControlObjectTemplate) != 0,
+                        GameTemplateConsoleAccess::getGroundContactVolume(),
+                        GameTemplateConsoleAccess::setGroundContactVolume, kObjTemplGameConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(damagedAmbientSoundLimit, float,
+                        getActiveTemplate(CID_PlayerControlObjectTemplate) != 0,
+                        GameTemplateConsoleAccess::getDamagedAmbientSoundLimit(),
+                        GameTemplateConsoleAccess::setDamagedAmbientSoundLimit, kObjTemplGameConsoleTag)
+// neverDrawAs1p - ConsoleClass1086, executor 0x863D8B0: vtable +0x244 get / +0x240 set.
+BF2_CONSOLE_PROPERTY(neverDrawAs1p, bool, GameTemplateConsoleAccess::playerControlObject(),
+                     setNeverDrawAs1p, getNeverDrawAs1p, kObjTemplGameConsoleTag)
 BF2_CONSOLE_METHOD_2_ACTIVE(setSoldierExitLocation,
                             GameTemplateConsoleAccess::setSoldierExitLocation,
                             getActiveTemplate(CID_PlayerControlObjectTemplate) != 0,

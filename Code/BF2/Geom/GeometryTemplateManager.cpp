@@ -18,8 +18,10 @@
 #include "../IO/Console/Console.h"          // getConsoleWorkingPath: typed (RW-266)
 #endif
 #include "MeshTemplate.h"
+#include "BundledMeshTemplate.h"            // the BundledMesh-only console arms
 
 #include <new>
+#include <cstring>
 
 #if BF2_PLUGIN_ABI_NATIVE
 #include "../Core/ConsoleObjectMacro.h"
@@ -751,7 +753,20 @@ public:
         }
     }
 
-    BF2_CC_RETURN_AS_STRING
+    // [CHOSEN, not recovered] The read prints the active template's name,
+    // or "No geometry template" (the retail RendDX9.dll string at file offset 0x20C8C8) - as
+    // ObjectTemplate.active prints a name or NoObjectTemplate. The generic formatting printed the
+    // pointer ("00000000"), so a content guard such as "GeometryTemplate.active -> v_exists" /
+    // "if v_exists != "No geometry template"" took every template as already existing.
+    virtual std::string getReturnValueAsString() const
+    {
+        if (!m_hasReturnValue)
+            return std::string();
+        if (!m_returnValue)
+            return std::string("No geometry template");
+        const vc71::string& name = m_returnValue->getName();
+        return std::string(name.c_str(), name.size());
+    }
     BF2_CC_COMMON_HOOKS
 
 private:
@@ -792,6 +807,138 @@ BF2_CONSOLE_PROPERTY_FN(compressVertexData, bool, activeGeometryTemplate() != 0,
                         kGeometryTemplateConsoleTag)
 BF2_CONSOLE_PROPERTY_FN(maxTextureRepeat, int, activeGeometryTemplate() != 0,
                         getMaxTextureRepeat(), setMaxTextureRepeat,
+                        kGeometryTemplateConsoleTag)
+
+// Without the bindings below, every GeometryTemplate.setSubGeometryLodDistance in the content
+// failed as an unknown method and the meshes kept their default lod-switch distances. Read from
+// the 1.50 repack's RendDX9.dll (addresses below are its own): binding ctors 0x100B2F9A..
+// 0x100B48AC, executors at vtable +0x5C. Three typed views of the active template decide where
+// each one is active (0x100B1A8F any mesh, 0x100B1A6C StaticMesh, 0x100B1A49 BundledMesh);
+// the field offsets match this rebuild's StaticMeshTemplate / BundledMeshTemplate layouts.
+
+IGeometryTemplate* activeTemplateOfClass(unsigned int classId)
+{
+    IGeometryTemplate* const value = activeGeometryTemplate();
+    return value && value->getClassId() == classId ? value : 0;
+}
+
+IGeometryTemplate* activeMeshTemplate()                        // 0x100B1A8F
+{
+    IGeometryTemplate* const value = activeGeometryTemplate();
+    if (!value)
+        return 0;
+    const unsigned int id = value->getClassId();
+    return id == 0x870CA651u || id == 0x870CA653u || id == 0x870CA652u ? value : 0;
+}
+
+IGeometryTemplate* activeStaticMeshTemplate()  { return activeTemplateOfClass(0x870CA653u); }  // 0x100B1A6C
+IGeometryTemplate* activeBundledMeshTemplate() { return activeTemplateOfClass(0x870CA651u); }  // 0x100B1A49
+
+template <typename T>
+T& templateField(IGeometryTemplate* value, unsigned int byteOffset)
+{
+    return *reinterpret_cast<T*>(reinterpret_cast<unsigned char*>(value) + byteOffset);
+}
+
+// setSubGeometryLodDistance geom lod distance - executor 0x100B3108: the active template's
+// setLodDistance (+0x30).
+void setSubGeometryLodDistance(int geom, int lod, float distance)
+{
+    activeGeometryTemplate()->setLodDistance(geom, lod, distance);
+}
+
+// setMaterialParallaxHeightScale geom lod material value - executor 0x100B330A: +0x38.
+void setMaterialParallaxHeightScale(int geom, int lod, int material, float value)
+{
+    activeGeometryTemplate()->setMaterialValue(geom, lod, static_cast<unsigned char>(material), value);
+}
+
+// setMaterialReflectionScale - executor 0x100B405E: the BundledMesh template's +0x40 with the
+// value's bits; setSpecularStaticGloss - executor 0x100B4268: its +0xF0.
+void setMaterialReflectionScale(int geom, int lod, int material, float value)
+{
+    int bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    static_cast<BundledMeshTemplate*>(activeBundledMeshTemplate())->slot_0x40(geom, lod, material, bits);
+}
+
+void setSpecularStaticGloss(int geom, int lod, int material, float value)
+{
+    static_cast<BundledMeshTemplate*>(activeBundledMeshTemplate())->setSpecularStaticGloss(
+        geom, lod, static_cast<unsigned char>(material), value);
+}
+
+BF2_CONSOLE_METHOD_3_STATIC_ACTIVE(setSubGeometryLodDistance, setSubGeometryLodDistance,
+                                   activeGeometryTemplate() != 0, int, int, float,
+                                   kGeometryTemplateConsoleTag)
+BF2_CONSOLE_METHOD_4_STATIC_ACTIVE(setMaterialParallaxHeightScale, setMaterialParallaxHeightScale,
+                                   activeGeometryTemplate() != 0, int, int, int, float,
+                                   kGeometryTemplateConsoleTag)
+BF2_CONSOLE_METHOD_4_STATIC_ACTIVE(setMaterialReflectionScale, setMaterialReflectionScale,
+                                   activeBundledMeshTemplate() != 0, int, int, int, float,
+                                   kGeometryTemplateConsoleTag)
+BF2_CONSOLE_METHOD_4_STATIC_ACTIVE(setSpecularStaticGloss, setSpecularStaticGloss,
+                                   activeBundledMeshTemplate() != 0, int, int, int, float,
+                                   kGeometryTemplateConsoleTag)
+
+// maxSkip3pLods - executor 0x100B3469 ("uint"): MeshTemplate +0xE4 get / +0xE0 set.
+int getMaxSkip3pLods()
+{
+    return static_cast<MeshTemplate*>(activeMeshTemplate())->getMaxSkip3pLods();
+}
+
+void setMaxSkip3pLods(int value)
+{
+    static_cast<MeshTemplate*>(activeMeshTemplate())->setMaxSkip3pLods(value);
+}
+
+BF2_CONSOLE_PROPERTY_FN(maxSkip3pLods, int, activeMeshTemplate() != 0,
+                        getMaxSkip3pLods(), setMaxSkip3pLods, kGeometryTemplateConsoleTag)
+
+// StaticMesh template fields - executors 0x100B3900 (glowing, +0x2A5), 0x100B3A08 (noLighting,
+// +0x2B0), 0x100B3B10 / 0x100B3C21 (glowFadeOutDistStart / End, +0x2A8 / +0x2AC, ctor 10 / 25)
+// and 0x100B3D3E (ignoreLeafLighting, +0x2B1).
+bool  getGlowing()                   { return templateField<unsigned char>(activeStaticMeshTemplate(), 0x2A5) != 0; }
+void  setGlowing(bool v)             { templateField<unsigned char>(activeStaticMeshTemplate(), 0x2A5) = v; }
+bool  getNoLighting()                { return templateField<unsigned char>(activeStaticMeshTemplate(), 0x2B0) != 0; }
+void  setNoLighting(bool v)          { templateField<unsigned char>(activeStaticMeshTemplate(), 0x2B0) = v; }
+float getGlowFadeOutDistStart()      { return templateField<float>(activeStaticMeshTemplate(), 0x2A8); }
+void  setGlowFadeOutDistStart(float v) { templateField<float>(activeStaticMeshTemplate(), 0x2A8) = v; }
+float getGlowFadeOutDistEnd()        { return templateField<float>(activeStaticMeshTemplate(), 0x2AC); }
+void  setGlowFadeOutDistEnd(float v) { templateField<float>(activeStaticMeshTemplate(), 0x2AC) = v; }
+bool  getIgnoreLeafLighting()        { return templateField<unsigned char>(activeStaticMeshTemplate(), 0x2B1) != 0; }
+void  setIgnoreLeafLighting(bool v)  { templateField<unsigned char>(activeStaticMeshTemplate(), 0x2B1) = v; }
+
+BF2_CONSOLE_PROPERTY_FN(glowing, bool, activeStaticMeshTemplate() != 0,
+                        getGlowing(), setGlowing, kGeometryTemplateConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(noLighting, bool, activeStaticMeshTemplate() != 0,
+                        getNoLighting(), setNoLighting, kGeometryTemplateConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(glowFadeOutDistStart, float, activeStaticMeshTemplate() != 0,
+                        getGlowFadeOutDistStart(), setGlowFadeOutDistStart, kGeometryTemplateConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(glowFadeOutDistEnd, float, activeStaticMeshTemplate() != 0,
+                        getGlowFadeOutDistEnd(), setGlowFadeOutDistEnd, kGeometryTemplateConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(ignoreLeafLighting, bool, activeStaticMeshTemplate() != 0,
+                        getIgnoreLeafLighting(), setIgnoreLeafLighting, kGeometryTemplateConsoleTag)
+
+// nrOfAnimatedUVMatrix - executor 0x100B3E52: the BundledMesh template's +0x10C.
+int  getNrOfAnimatedUVMatrix()       { return templateField<int>(activeBundledMeshTemplate(), 0x10C); }
+void setNrOfAnimatedUVMatrix(int v)  { templateField<int>(activeBundledMeshTemplate(), 0x10C) = v; }
+
+BF2_CONSOLE_PROPERTY_FN(nrOfAnimatedUVMatrix, int, activeBundledMeshTemplate() != 0,
+                        getNrOfAnimatedUVMatrix(), setNrOfAnimatedUVMatrix, kGeometryTemplateConsoleTag)
+
+// useRadiusForShadowDepth / Spatial - executors 0x100B4851 / 0x100B496A: the active template's
+// +0x94 / +0x90 and +0x9C / +0x98 pairs.
+bool getUseRadiusForShadowDepth()          { return getTemplateBool(0x94); }
+void setUseRadiusForShadowDepth(bool v)    { setTemplateBool(0x90, v); }
+bool getUseRadiusForShadowSpatial()        { return getTemplateBool(0x9C); }
+void setUseRadiusForShadowSpatial(bool v)  { setTemplateBool(0x98, v); }
+
+BF2_CONSOLE_PROPERTY_FN(useRadiusForShadowDepth, bool, activeGeometryTemplate() != 0,
+                        getUseRadiusForShadowDepth(), setUseRadiusForShadowDepth,
+                        kGeometryTemplateConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(useRadiusForShadowSpatial, bool, activeGeometryTemplate() != 0,
+                        getUseRadiusForShadowSpatial(), setUseRadiusForShadowSpatial,
                         kGeometryTemplateConsoleTag)
 
 } // anonymous namespace

@@ -8,7 +8,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <new>
+#include <vector>
 
 #include "../../Core/Ids.h"
 #include "../../Core/ClassManager.h"
@@ -58,6 +60,14 @@
 #include "../../IO/Input/Input.h"             // enterVehicle: io::IInputManager +0x2C
 #include "../Objects/IObjectTemplate.h"
 #include "../DemoRecorder/DemoRecorder.h"
+#include "../DemoRecorder/DemoSpectatorCamera.h"   // [CHOSEN, not recovered] demo seeking keeps the view
+#include "../DemoRecorder/DemoTimeline.h"          // [CHOSEN, not recovered] the demo bar's markers
+#include "../Utility/Vars.h"                       // [CHOSEN, not recovered] demo-timeline-prepass
+#include "../DemoRecorder/DemoStateDump.h"          // [CHOSEN, not recovered] OPENBF2_STATE_DUMP
+#include "../DemoRecorder/DemoCheckpoints.h"        // [CHOSEN, not recovered] demo checkpoints
+#include "../HudInformationLayer.h"                 // [CHOSEN] the HUD pointer across a seek
+#include "../Common/DataBlockManager.h"             // [CHOSEN] checkpoints: a data block in transit
+#include "../Common/StringManager.h"                // [CHOSEN] checkpoints: a string in transit
 #include "../../Scene/Object/PlayerManager.h"
 #include "../../Scene/Object/ObjectManager.h"
 #include "../../Scene/Object/ObjectTypes/Base/ObjectTemplateManager.h"
@@ -114,6 +124,11 @@ extern "C" void gcd_compute_response(char* cdkey, char* challenge, char* respons
 
 namespace dice {
 namespace hfe {
+
+namespace world { extern bool g_demoLocalRagDolls; }   // [CHOSEN] SoldierAnimation.cpp
+namespace world { extern bool g_demoSeekEngineStarts; } // [CHOSEN] EngineBase.cpp
+void setDemoSeekQuietSounds(bool quiet);                // [CHOSEN] AudioSettings.cpp
+extern bool   g_demoCheckpointSetupFilter;           // [CHOSEN] ClientConnection.cpp
 
 #define GAMECLIENT_FILE "C:\\dice\\Projects\\BF2Branches\\Patch_1_50\\Code\\BF2\\Game\\GameClient\\GameClient.cpp"
 
@@ -374,6 +389,161 @@ bool GameClient::load()
     return true;
 }
 
+namespace {
+// [CHOSEN, not recovered] Demo seeking: each frame simulates as many world ticks as fit in a
+// time budget, using a running estimate of the cost of one tick.
+// The screen does not redraw during a seek, so a frame may simulate for up to a quarter second.
+const double demoSeekBudgetSeconds = 0.25;
+const int demoSeekMaxTicksPerFrame = 10000;
+// The last ticks before the target (5 s of the recording) run the full stepWorld, so animations,
+// vehicles and effects settle; the ticks before them take stepWorldForSeek.
+const int demoSeekSettleTicks = 150;
+double s_demoSeekSecondsPerTick = 0.0003;
+// Set by seekDemo when it lifted a pause; update restores the pause when the seek ends.
+bool s_demoSeekRepause = false;
+// [CHOSEN, not recovered] The HUD pointer of a seek that resets the world, put back after the
+// reset and for a few frames after the seek ends (see demoHudPointerRaw).
+bool  s_demoSeekPointerSaved = false;
+float s_demoSeekPointer[2] = { 0.0f, 0.0f };
+int   s_demoSeekPointerFrames = 0;
+// [CHOSEN, not recovered] Full steps owed after a demo checkpoint restore. The checkpoint recreates
+// every soldier, and light steps run no animation, so a soldier who died before the seek's settling
+// steps kept the skeleton's bind pose (a T-pose); a few full steps give each soldier a real pose.
+int s_demoRestoreFullSteps = 0;
+// A seek that needs a rewind: update first lets one frame pass (Waits), so that frame is drawn
+// with the scene still intact, then runs rewindDemoForSeek.
+bool s_demoSeekRewindPending = false;
+bool s_demoSeekRewindWaits = false;
+// [CHOSEN, not recovered] When a demo opens, a seek to its end and one back to the start fill the
+// progress bar's timeline before it plays (DemoTimeline); 0 skips the pass, and the markers then
+// appear as the demo is played or seeked.
+int* const g_demoTimelinePrepass = Vars::getInt("demo-timeline-prepass", 1);
+// The pass stops this far before the end, so the stream does not run out.
+const int demoTimelinePrepassEndMargin = 30;
+
+// The OPENBF2_SEEK_TEST driver. Each step starts once the previous seek has ended: a positive value
+// seeks to that many seconds, a negative one waits until playback reaches minus that many seconds.
+// Test 1 times five seeks; test 2 reaches 60:00 forward and then by a rewind, playing 6 s after
+// each, for OPENBF2_STATE_DUMP=3605 to compare the two worlds.
+void seekTestUpdate(GameClient* client)
+{
+    static int stage = -1;
+    static const float* steps = 0;
+    static int stepCount = 0;
+    static const float test1[5] = { 30.0f * 60.0f, 15.0f * 60.0f, 60.0f * 60.0f,
+                                    60.0f * 60.0f + 10.0f, 60.0f * 60.0f };
+    static const float test2[4] = { 60.0f * 60.0f, -(60.0f * 60.0f + 6.0f),
+                                    60.0f * 60.0f, -(60.0f * 60.0f + 6.0f) };
+    // Test 3 (the death investigation): 1:20:24 forward, then again by a checkpoint, 8 s each.
+    static const float test3[4] = { 4824.0f, -4832.0f, 4824.0f, -4832.0f };
+    if (stage < 0)
+    {
+        const char* const env = std::getenv("OPENBF2_SEEK_TEST");
+        if (!env)
+        {
+            stage = 99;
+            return;
+        }
+        if (std::strcmp(env, "2") == 0) { steps = test2; stepCount = 4; }
+        else if (std::strcmp(env, "3") == 0) { steps = test3; stepCount = 4; }
+        else                            { steps = test1; stepCount = 5; }
+        Vars::set(std::string("demo-timeline-prepass"), std::string("0"));
+        std::fprintf(stderr, "[SEEKTEST] armed (test %s), timeline pass off\n", env);
+        std::fflush(stderr);
+        stage = 0;
+    }
+    int target = 0;
+    if (stage > stepCount || s_demoSeekRewindPending || client->getDemoSeekTarget(&target))
+        return;
+    int elapsed = 0;
+    int total = 0;
+    if (!client->getDemoPlaybackPosition(&elapsed, &total))
+        return;
+    if (stage == 0 && elapsed < 10 * 30)
+        return;
+    if (stage == stepCount)
+    {
+        std::fprintf(stderr, "[SEEKTEST] done at %d ticks\n", elapsed);
+        std::fflush(stderr);
+        ++stage;
+        if (std::getenv("OPENBF2_SEEK_TEST_EXIT"))           // a diagnostic run closes itself
+        {
+            std::fflush(stderr);
+            std::_Exit(0);
+        }
+        return;
+    }
+    const float step = steps[stage];
+    if (step < 0.0f)
+    {
+        if (elapsed < static_cast<int>(-step * 30.0f))
+            return;
+        std::fprintf(stderr, "[SEEKTEST] step %d: reached %d ticks\n", stage + 1, elapsed);
+    }
+    else
+    {
+        std::fprintf(stderr, "[SEEKTEST] step %d: seek from %d ticks to %.0f s\n", stage + 1,
+                     elapsed, step);
+        client->seekDemo(step);
+    }
+    std::fflush(stderr);
+    ++stage;
+}
+
+// [CHOSEN, not recovered] OPENBF2_STATE_DUMP=<s>[,<s>...] - when playback (not a seek) passes each
+// of these demo times, writeDemoStateDump writes estado_<s>_<n>.txt in the working directory, n
+// counting the passes. Used to compare a checkpoint restore with a replay from the start.
+void demoStateDumpUpdate(GameClient* client)
+{
+    static bool parsed = false;
+    static std::vector<int> seconds;
+    static std::map<int, int> passes;
+    static int lastElapsed = -1;
+    if (!parsed)
+    {
+        parsed = true;
+        if (const char* env = std::getenv("OPENBF2_STATE_DUMP"))
+        {
+            for (const char* p = env; *p;)
+            {
+                char* next = 0;
+                const long value = std::strtol(p, &next, 10);
+                if (next == p)
+                    break;
+                seconds.push_back(static_cast<int>(value));
+                p = (*next == ',') ? next + 1 : next;
+            }
+        }
+    }
+    if (seconds.empty())
+        return;
+    int target = 0;
+    if (s_demoSeekRewindPending || client->getDemoSeekTarget(&target))
+    {
+        lastElapsed = -1;                               // a seek is not a pass
+        return;
+    }
+    int elapsed = 0;
+    int total = 0;
+    if (!client->getDemoPlaybackPosition(&elapsed, &total))
+        return;
+    for (size_t i = 0; i < seconds.size(); ++i)
+    {
+        const int tick = seconds[i] * 30;
+        if (lastElapsed >= 0 && lastElapsed < tick && elapsed >= tick)
+        {
+            char name[64];
+            std::snprintf(name, sizeof(name), "estado_%d_%d.txt", seconds[i], ++passes[seconds[i]]);
+            const bool written = writeDemoStateDump(name);
+            std::fprintf(stderr, "[STATEDUMP] %s at %d ticks: %s\n", name, elapsed,
+                         written ? "written" : "FAILED");
+            std::fflush(stderr);
+        }
+    }
+    lastElapsed = elapsed;
+}
+}
+
 // Receives network/demo state, advances fixed simulation steps, updates sound on the
 // last step, then transmits and clears sampled input. A requested disconnect returns
 // false. Demo playback and lightmap rendering use their own receive/update paths.
@@ -398,6 +568,9 @@ bool GameClient::update(int steps, float dt)
     }
 
     const bool demoPlaying = m_demoRecorder && m_demoRecorder->isOpenForPlayback();
+    // [CHOSEN, not recovered] the renderer's view player: the demo's first-person player, drawn
+    // as the local one (PlayerManager::getViewPlayer).
+    world::playerManager->setDemoViewPlayerId(demoPlaying ? getDemoFirstPersonPlayerId() : -1);
     if (!demoPlaying)
     {
         if (steps)
@@ -413,6 +586,50 @@ bool GameClient::update(int steps, float dt)
     }
     if (m_isRunning)
     {
+        // [CHOSEN, not recovered] A demo seek runs its own batch of ticks per frame, past the
+        // catch-up clamp, until the world tick reaches the target. Before the rewound stream has
+        // synced the world clock the batch is one tick, which is the tick that syncs it.
+        bool seeking = demoPlaying && m_demoRecorder->isSeeking();
+        world::g_demoSeekEngineStarts = seeking;            // [CHOSEN] before the rewind below
+        // A seek that needs a rewind simulates nothing on the frame that asked for it, which is
+        // the seek's one drawn frame, and rewinds on the next.
+        bool seekWaits = false;
+        if (seeking && s_demoSeekRewindPending)
+        {
+            if (s_demoSeekRewindWaits)
+            {
+                s_demoSeekRewindWaits = false;
+                seekWaits = true;
+            }
+            else
+            {
+                s_demoSeekRewindPending = false;
+                if (!rewindOrRestoreForSeek())                 // [CHOSEN] checkpoints
+                    seeking = false;
+            }
+        }
+        const double seekBatchStart = seeking ? g_system->getWallClockTime() : 0.0;
+        world::g_demoLocalRagDolls = seeking;                                // [CHOSEN]
+        world::g_demoSeekEngineStarts = seeking;                             // [CHOSEN]
+        if (demoPlaying)
+            setDemoSeekQuietSounds(seeking);                                 // [CHOSEN]
+        if (seeking && seekWaits)
+        {
+            steps = 0;
+        }
+        else if (seeking)
+        {
+            const int remaining = m_demoRecorder->playbackTickSynced
+                ? m_demoRecorder->seekTargetTick - WorldPref::getTickCount() : 1;
+            int batch = static_cast<int>(demoSeekBudgetSeconds / s_demoSeekSecondsPerTick);
+            if (batch > demoSeekMaxTicksPerFrame)
+                batch = demoSeekMaxTicksPerFrame;
+            if (batch > remaining)
+                batch = remaining;
+            steps = batch < 1 ? 1 : batch;
+        }
+        else
+        {
         const int allowed = m_catchUpSteps;
         if (steps <= allowed)
         {
@@ -424,6 +641,7 @@ bool GameClient::update(int steps, float dt)
             steps          = 1;
             m_catchUpSteps = 1;
         }
+        }
         if (!connectionWatchdog(delta))
             return true;
         for (int i = 0; i < steps; ++i)
@@ -432,9 +650,24 @@ bool GameClient::update(int steps, float dt)
             ++bf2Engine->dword54;
             if (demoPlaying)
                 receive(dt);
+            // [CHOSEN, not recovered] A seek far from its target takes the light step - except in the
+            // ticks before a demo checkpoint is due, which take the full step so the objects the
+            // checkpoint reads (vehicles, destroyables, cameras) are current.
+            if (seeking && m_demoRecorder->playbackTickSynced
+                && m_demoRecorder->seekTargetTick - WorldPref::getTickCount() > demoSeekSettleTicks
+                && !demoCheckpointDueSoon() && s_demoRestoreFullSteps <= 0)
+            {
+                stepWorldForSeek(dt);
+                captureDemoCheckpointIfDue();                                   // [CHOSEN]
+                continue;
+            }
+            if (s_demoRestoreFullSteps > 0)                                   // [CHOSEN]
+                --s_demoRestoreFullSteps;
             world::responsePhysicsManager->resetCachedCollisionObjects();   // +0x28
             stepWorld(dt);
             world::responsePhysicsManager->startFrame();                    // +0x2C
+            if (demoPlaying)
+                captureDemoCheckpointIfDue();                                   // [CHOSEN]
             if (i == steps - 1)
             {
                 // The shipped body tests playback again here instead of reading demoPlaying.
@@ -448,6 +681,46 @@ bool GameClient::update(int steps, float dt)
                 else
                     g_bfSound->update(steps);                               // PE +0x18
             }
+        }
+        // [CHOSEN, not recovered] Refine the per-tick cost estimate from batches big enough to
+        // time, then end the seek once the synced world tick reaches the target or the stream
+        // runs out.
+        if (seeking && steps >= 10)
+        {
+            const double perTick = (g_system->getWallClockTime() - seekBatchStart) / steps;
+            if (perTick > 0.0)
+                s_demoSeekSecondsPerTick = 0.7 * s_demoSeekSecondsPerTick + 0.3 * perTick;
+        }
+        if (seeking && !seekWaits && m_demoRecorder->playbackTickSynced
+            && (WorldPref::getTickCount() >= m_demoRecorder->seekTargetTick
+                || m_demoRecorder->endOfStream))
+        {
+            m_demoRecorder->seekTargetTick = -1;
+            if (s_demoSeekPointerSaved)                                         // [CHOSEN]
+            {
+                s_demoSeekPointerSaved = false;
+                s_demoSeekPointerFrames = 5;
+            }
+            if (m_demoRecorder->demoSpectatorCamera)
+                m_demoRecorder->demoSpectatorCamera->restoreViewAfterSeek();
+            if (s_demoSeekRepause)
+            {
+                s_demoSeekRepause = false;
+                setSimulationRate(0);
+            }
+        }
+        if (demoPlaying)
+        {
+            // [CHOSEN, not recovered] the pointer a world-resetting seek saved, held for a few
+            // frames after the seek in case a late HUD event re-centres it.
+            if (s_demoSeekPointerFrames > 0 && !m_demoRecorder->isSeeking())
+            {
+                --s_demoSeekPointerFrames;
+                setDemoHudPointerRaw(s_demoSeekPointer[0], s_demoSeekPointer[1]);
+            }
+            seekTestUpdate(this);                                     // [TEMP] seek evaluation
+            demoStateDumpUpdate(this);                                // [CHOSEN, not recovered]
+            updateDemoTimelinePrepass();                              // [CHOSEN, not recovered]
         }
     }
     // Voting uses the frame's dt argument, not the separately sampled delta time.
@@ -706,6 +979,27 @@ bool GameClient::stepLocalPrediction(float dt)
     return true;
 }
 
+// [CHOSEN, not recovered] OpenBF2 addition for demo seeking: the parts of stepWorld a seek needs
+// while the target is still far - events and the game logic, which also advances the world tick
+// - without object updates, physics or collision, and with the remote objects' prediction on
+// every fourth step only (see below); the last ticks before the target run the full stepWorld again.
+void GameClient::stepWorldForSeek(float dt)
+{
+    // [CHOSEN, not recovered] Every fourth light step the remote objects first take their network
+    // position. Soldiers, vehicles, crates and kits move only in predictRemoteObjects, and a seek's
+    // events place things where their objects stand: a dead soldier's kit drops at his soldier, a
+    // destroyed vehicle's wreck appears where the vehicle is, a crate where it landed. Without it they
+    // stay where the last full step left them, sometimes hundreds of metres away. It costs about a
+    // third more seek time.
+    if ((m_frameCount & 3) == 0)
+        predictRemoteObjects(dt);
+
+    eventManager->processEvents(dt);
+    gameLogic->update(dt);
+    ++m_frameCount;
+    memory::nextPhysicFrame();
+}
+
 // Advance events, world physics and client prediction in the shipped order (PE 0x5C0460).
 // Local input is quantized through PlayerAction before prediction; see sampleLocalInput.
 bool GameClient::stepWorld(float dt)
@@ -742,9 +1036,12 @@ bool GameClient::stepWorld(float dt)
         if (player->getAltFiringState())   fireMask |= 2u;              // PE +0x1A8 = ELF +0x1AC
         if (player->getFiringState())      fireMask |= 1u;              // PE +0x1A0 = ELF +0x1A4
 
-        // [UNRESOLVED] The original Player state-clear has no mapped member in this layout
-        // and is omitted to avoid writing an unrelated field.
-        // [RETIRE-WHEN: player-pe-layout] Map the client Player member before restoring the store.
+        // The fire latch applyNetUpdate sets is cleared once read. BF2.exe 0x5C056A stores 0 to
+        // player+0x234 (PE layout = ELF +0x204 + 0x30, like +0x240 netUpdateBuffer at PE +0x270),
+        // the byte its applyNetUpdate (0x500570) sets at networkable+0x228 = player+0x234.
+        // Without it the latch held getFiringState true for good, and the weapon fired again
+        // whenever an update refilled its ammunition.
+        static_cast<Player*>(player)->clearRemoteFireLatch();
 
         if (fireMask)
             sendFireMessages(fireMask, player, vehicle, false);
@@ -1465,6 +1762,52 @@ bool GameClient::isPlayingDemo()
     return demo != 0 && demo->isPlayback;
 }
 
+namespace {
+// [CHOSEN, not recovered] The demo speed the viewer chose: a pause keeps it, the next play resumes
+// at it (setPause), and the progress bar marks it.
+int s_demoPlaybackSpeed = 100;
+}
+int demoPlaybackSpeed() { return s_demoPlaybackSpeed; }
+void setDemoPlaybackSpeed(int percent)
+{
+    if (percent > 0)
+        s_demoPlaybackSpeed = percent;
+}
+
+namespace {
+// [CHOSEN, not recovered] The demo viewer's cinematic view: no message texts
+// on screen - the chat list (chat, kill and team-kill lines) and the followed player's name. A
+// mod's own message nodes can test DemoCinematicView in their HUD scripts.
+bool s_demoCinematicView = false;
+}
+bool demoCinematicView()
+{
+    return s_demoCinematicView && game != 0 && game->isPlayingDemo();
+}
+void setDemoCinematicView(bool on) { s_demoCinematicView = on; }
+// [CHOSEN, not recovered] The cinematic view hides the 3D tags as well: player
+// names and bars, vehicle and flag icons, orders. renderer.drawNametags (the byte the renderer's
+// frame tests before NametagManager::draw) goes off when the view starts and back to what it was
+// when it ends - or when the demo does, since this runs every frame with the view's current state.
+void applyDemoCinematicNametags(bool cinematic)
+{
+    static bool s_applied = false;
+    static bool s_savedOn = true;
+    if (cinematic == s_applied || !io::mainConsole)
+        return;
+    s_applied = cinematic;
+    if (cinematic)
+    {
+        std::string current;
+        io::mainConsole->executeLine(std::string("renderer.drawNametags\n"), current,
+                                     false, false, false, false, false);
+        s_savedOn = current.find('0') == std::string::npos;
+    }
+    io::mainConsole->executeLine(std::string(cinematic || !s_savedOn ? "renderer.drawNametags 0\n"
+                                                                     : "renderer.drawNametags 1\n"),
+                                 io::Console::ignoredString_, false, false, false, false, false);
+}
+
 void GameClient::setSimulationRate(int rate)
 {
     if (!m_demoRecorder || !m_demoRecorder->isOpenForPlayback())
@@ -1472,6 +1815,7 @@ void GameClient::setSimulationRate(int rate)
     if (rate != 100)
         g_bfSound->setForceUpdate();
     g_system->setSimulationRate(rate);
+    setDemoPlaybackSpeed(rate);                                                    // [CHOSEN]
 }
 int  GameClient::getSimulationRate() { return g_system->getSimulationRate(); }   //  (11 B, shared with GameServer)
 void GameClient::debugShowActiveGhosts(int) {}                                  // : empty
@@ -2107,6 +2451,288 @@ bool GameClient::isDemoAtEnd()
 {
     return m_demoRecorder && m_demoRecorder->endOfStream;
 }
+// [CHOSEN, not recovered] OpenBF2 addition for the demo progress bar (IGameClient +0x80).
+bool GameClient::getDemoPlaybackPosition(int* elapsedTicks, int* totalTicks)
+{
+    return m_demoRecorder && m_demoRecorder->getPlaybackPosition(elapsedTicks, totalTicks);
+}
+// [CHOSEN, not recovered] OpenBF2 addition (IGameClient +0x90), for the demo first-person view.
+int GameClient::getDemoFirstPersonPlayerId()
+{
+    if (!m_demoRecorder || !m_demoRecorder->isOpenForPlayback() || !m_demoRecorder->demoSpectatorCamera)
+        return -1;
+    return m_demoRecorder->demoSpectatorCamera->getFirstPersonPlayerId();
+}
+// [CHOSEN, not recovered] OpenBF2 addition (IGameClient +0x8C), for the spectator map.
+bool GameClient::getDemoViewTransform(Mat4* out)
+{
+    if (!m_demoRecorder || !m_demoRecorder->isOpenForPlayback())
+        return false;
+    m_demoRecorder->getPlaybackMatrixAndFOV(out, 0);
+    return true;
+}
+// [CHOSEN, not recovered] OpenBF2 addition (IGameClient +0x88), for the progress bar's seek label.
+bool GameClient::getDemoSeekTarget(int* targetTicks)
+{
+    if (!m_demoRecorder || !m_demoRecorder->isSeeking())
+        return false;
+    *targetTicks = m_demoRecorder->seekTargetTick - m_demoRecorder->progressFirstTick;
+    return true;
+}
+// [CHOSEN, not recovered] OpenBF2 addition (IGameClient +0x84): jumps the playing demo to a time in
+// seconds from its first timed frame. A target ahead of the world tick is fast-forwarded by update;
+// one behind it, or any target before the stream has synced, needs a rewind first, which update
+// runs one frame later (see rewindDemoForSeek) so the seek's one drawn frame shows the scene
+// as it was, not the reset world.
+void GameClient::seekDemo(float seconds)
+{
+    DemoRecorder* const recorder = m_demoRecorder;
+    if (!recorder || !recorder->isOpenForPlayback() || recorder->progressFirstTick < 0)
+        return;
+
+    int target = recorder->progressFirstTick + static_cast<int>(seconds * 30.0f + 0.5f);
+    if (target < recorder->progressFirstTick)
+        target = recorder->progressFirstTick;
+    if (target > recorder->progressLastTick)
+        target = recorder->progressLastTick;
+
+    // [CHOSEN, not recovered] A forward seek also restarts from a checkpoint when one lies far
+    // enough ahead: a restore costs about 150 ms where simulating costs about 0.25 ms a tick, so a
+    // checkpoint more than 900 ticks (30 s) ahead of the world tick is worth restoring.
+    const DemoCheckpoint* const ahead = DemoCheckpointStore::get().enabled()
+        ? DemoCheckpointStore::get().findAtOrBefore(target - demoSeekSettleTicks) : 0;
+    const int tickNow = WorldPref::getTickCount();
+    const bool checkpointAhead = ahead && recorder->playbackTickSynced
+        && ahead->tick > tickNow + 900;
+    if (!recorder->playbackTickSynced || target < WorldPref::getTickCount() || recorder->endOfStream
+        || checkpointAhead)
+    {
+        if (!s_demoSeekRewindPending)
+            s_demoSeekRewindWaits = true;
+        s_demoSeekRewindPending = true;
+    }
+    recorder->seekTargetTick = target;
+    // A paused demo (simulation rate 0) never reaches update, so the seek runs at the normal rate
+    // and update pauses again when it ends.
+    if (g_system->getSimulationRate() == 0)
+    {
+        s_demoSeekRepause = true;
+        g_system->setSimulationRate(100);       // not the viewer's chosen speed (setSimulationRate)
+    }
+}
+// [CHOSEN, not recovered] The rewind half of seekDemo: resets the world the way restartDemo does
+// and rewinds the stream, keeping the spectator rig, whose view the reset would otherwise lose.
+// False when the stream could not be reopened; the seek is then dropped.
+bool GameClient::rewindDemoForSeek()
+{
+    DemoRecorder* const recorder = m_demoRecorder;
+    if (recorder->demoSpectatorCamera)
+        recorder->demoSpectatorCamera->saveViewForSeek();
+    DemoTimeline::get().worldReset();                    // [CHOSEN, not recovered] new objects
+    gameLogic->reset();
+    // [CHOSEN, not recovered] the tick count goes back; far objects must update again at once
+    // (ObjectManager::resetClientUpdateTick).
+    world::objectManager->resetClientUpdateTick();
+    destroyAllPlayers();
+    g_bfSound->engine()->stopAllSamples();
+    gameLogic->restartDemoPlayback();
+    m_connection->m_gameEventManager->reset();
+    m_connection->m_ghostManager->reset();
+    if (recorder->rewindPlayback())
+        return true;
+    recorder->seekTargetTick = -1;
+    return false;
+}
+// [CHOSEN, not recovered] The rewind half of a seek with demo checkpoints: restore the nearest
+// checkpoint at or before the point where the settling steps begin, else rewind to the start.
+bool GameClient::rewindOrRestoreForSeek()
+{
+    s_demoSeekPointerSaved = demoHudPointerRaw(&s_demoSeekPointer[0], &s_demoSeekPointer[1]);
+    const bool done = rewindOrRestoreForSeekInner();
+    if (s_demoSeekPointerSaved)
+        setDemoHudPointerRaw(s_demoSeekPointer[0], s_demoSeekPointer[1]);
+    return done;
+}
+
+bool GameClient::rewindOrRestoreForSeekInner()
+{
+    DemoCheckpointStore& store = DemoCheckpointStore::get();
+    if (store.enabled())
+    {
+        const DemoCheckpoint* const checkpoint =
+            store.findAtOrBefore(m_demoRecorder->seekTargetTick - demoSeekSettleTicks);
+        if (checkpoint)
+        {
+            if (restoreDemoCheckpointForSeek(*checkpoint))
+                return true;
+            std::fprintf(stderr, "[CHECKPOINT] restore of tick %d failed; rewinding to the start\n",
+                         checkpoint->tick);
+            std::fflush(stderr);
+        }
+    }
+    return rewindDemoForSeek();
+}
+
+// [CHOSEN, not recovered] Restores a checkpoint: the rewind's world reset, the stream's setup frames
+// (the client info and load complete of the demo's own join, which bring the level and settings
+// back), the checkpoint's join database and ghost states in place of the demo start's, then the
+// stream moved to the checkpoint's position. The seek then runs on from there.
+bool GameClient::restoreDemoCheckpointForSeek(const DemoCheckpoint& checkpoint)
+{
+    DemoRecorder* const recorder = m_demoRecorder;
+    const double start = g_system->getWallClockTime();
+    if (recorder->demoSpectatorCamera)
+        recorder->demoSpectatorCamera->saveViewForSeek();
+    DemoTimeline::get().worldReset();
+    // Released on every way out, the early returns included.
+    struct TimelineHold
+    {
+        TimelineHold() { DemoTimeline::get().hold(true); }
+        ~TimelineHold() { DemoTimeline::get().hold(false); }
+    } timelineHold;
+    gameLogic->reset();
+    // [CHOSEN, not recovered] the tick count goes back; far objects must update again at once
+    // (ObjectManager::resetClientUpdateTick).
+    world::objectManager->resetClientUpdateTick();
+    destroyAllPlayers();
+    g_bfSound->engine()->stopAllSamples();
+    gameLogic->restartDemoPlayback();
+    m_connection->m_gameEventManager->reset();
+    m_connection->m_ghostManager->reset();
+    if (!recorder->rewindPlayback())
+        return false;
+
+    // The setup frames bring the level and settings back; their player announcements (the demo
+    // start's players) are dropped by ClientConnection while g_demoCheckpointSetupFilter is set.
+    unsigned int setupFrames = 0;
+    g_demoCheckpointSetupFilter = true;
+    while (setupFrames < 4096 && recorder->nextFrameIsInitialState())
+    {
+        receive(1.0f / 30.0f);
+        ++setupFrames;
+    }
+    g_demoCheckpointSetupFilter = false;
+
+    WorldPref::resetTickCount(static_cast<unsigned int>(checkpoint.tick));
+    unsigned int eventsFailed = 0;
+    unsigned int ghostsFailed = 0;
+    const unsigned int events =
+        executeDemoCheckpointEvents(checkpoint, m_connection->m_gameEventManager, this, eventsFailed);
+    const unsigned int removed = removeObjectsNotInDemoCheckpoint(checkpoint, this);
+    const unsigned int ghosts = applyDemoCheckpointGhosts(checkpoint, ghostsFailed);
+    const unsigned int bodies = restartDemoCheckpointDeaths(checkpoint);
+    const unsigned int teams = restoreDemoCheckpointTeams(checkpoint);
+    m_connection->m_gameEventManager->m_nextRecvBlockIndex = checkpoint.nextRecvBlockIndex;
+
+    const double skipStart = g_system->getWallClockTime();
+    if (!recorder->restoreStreamPosition(checkpoint.stream))
+        return false;
+    WorldPref::resetTickCount(static_cast<unsigned int>(checkpoint.tick));
+    s_demoRestoreFullSteps = 30;
+    const double end = g_system->getWallClockTime();
+
+    std::fprintf(stderr, "[CHECKPOINT] restored tick %d: %u setup frames, %u/%u events (%u failed), "
+                 "%u objects removed, %u/%u ghosts (%u failed), %u bodies fall again, %u teams set, stream %.0f ms, "
+                 "total %.0f ms\n",
+                 checkpoint.tick, setupFrames, events, checkpoint.eventCount, eventsFailed, removed, ghosts,
+                 static_cast<unsigned int>(checkpoint.ghosts.size()), ghostsFailed, bodies, teams,
+                 (end - skipStart) * 1000.0, (end - start) * 1000.0);
+    std::fflush(stderr);
+    return true;
+}
+
+// [CHOSEN, not recovered] True in the last ticks before the next checkpoint boundary when that
+// checkpoint is still to be taken.
+bool GameClient::demoCheckpointDueSoon() const
+{
+    const DemoCheckpointStore& store = DemoCheckpointStore::get();
+    const DemoRecorder* const recorder = m_demoRecorder;
+    if (!store.enabled() || !recorder || recorder->progressFirstTick < 0)
+        return false;
+    const int warmupTicks = 30;
+    const int tick = WorldPref::getTickCount();
+    const int boundary = (tick / store.interval() + 1) * store.interval();
+    return boundary - tick <= warmupTicks
+        && boundary - recorder->progressFirstTick >= store.interval()
+        && !store.has(boundary);
+}
+
+// [CHOSEN, not recovered] Takes this interval's checkpoint once playback or a seek is past the
+// first interval of the demo, at the first tick where nothing is in transit.
+void GameClient::captureDemoCheckpointIfDue()
+{
+    DemoCheckpointStore& store = DemoCheckpointStore::get();
+    DemoRecorder* const recorder = m_demoRecorder;
+    if (!store.enabled() || !recorder || !recorder->playbackTickSynced || recorder->endOfStream
+        || recorder->progressFirstTick < 0)
+        return;
+    const int tick = WorldPref::getTickCount();
+    if (tick - recorder->progressFirstTick < store.interval() || store.has(tick))
+        return;
+    if ((m_connection->m_dataBlockManager && m_connection->m_dataBlockManager->m_receiving)
+        || (m_connection->m_stringManager && m_connection->m_stringManager->m_receiving))
+        return;
+
+    const double start = g_system->getWallClockTime();
+    DemoCheckpoint checkpoint;
+    std::string why;
+    if (!captureDemoCheckpoint(checkpoint, tick, recorder->getStreamPosition(),
+                               m_connection->m_gameEventManager, why))
+    {
+        static int lastReported = -1;
+        if (tick / store.interval() != lastReported)
+        {
+            lastReported = tick / store.interval();
+            std::fprintf(stderr, "[CHECKPOINT] tick %d not captured yet: %s\n", tick, why.c_str());
+            std::fflush(stderr);
+        }
+        return;
+    }
+    store.add(checkpoint);
+    std::fprintf(stderr, "[CHECKPOINT] captured tick %d: %u events (%u bytes), %u ghosts (%u bytes, "
+                 "%u skipped), stream byte %llu, %.1f ms\n", tick, checkpoint.eventCount,
+                 static_cast<unsigned int>(checkpoint.events.size()),
+                 static_cast<unsigned int>(checkpoint.ghosts.size()),
+                 static_cast<unsigned int>(checkpoint.ghostData.size()), checkpoint.skippedGhosts,
+                 checkpoint.stream.bytes, (g_system->getWallClockTime() - start) * 1000.0);
+    std::fflush(stderr);
+}
+
+// [CHOSEN, not recovered] The timeline pass of a demo that just opened (see g_demoTimelinePrepass):
+// once its clock syncs, a seek to the end; when that ends, a seek back to the start.
+void GameClient::updateDemoTimelinePrepass()
+{
+    DemoTimeline& timeline = DemoTimeline::get();
+    DemoRecorder* const recorder = m_demoRecorder;
+    if (timeline.prepass() == DemoTimeline::Prepass_Done || recorder->isSeeking()
+        || s_demoSeekRewindPending)
+        return;
+    switch (timeline.prepass())
+    {
+    case DemoTimeline::Prepass_NotStarted:
+    {
+        int elapsed = 0;
+        int total = 0;
+        if (!recorder->playbackTickSynced || !getDemoPlaybackPosition(&elapsed, &total))
+            return;
+        if (!*g_demoTimelinePrepass || total <= 2 * demoTimelinePrepassEndMargin)
+        {
+            timeline.setPrepass(DemoTimeline::Prepass_Done);
+            return;
+        }
+        timeline.setPrepass(DemoTimeline::Prepass_ToEnd);
+        seekDemo(static_cast<float>(total - demoTimelinePrepassEndMargin) / 30.0f);
+        return;
+    }
+    case DemoTimeline::Prepass_ToEnd:
+        timeline.setPrepass(DemoTimeline::Prepass_ToStart);
+        seekDemo(0.0f);
+        return;
+    default:
+        timeline.setPrepass(DemoTimeline::Prepass_Done);
+        return;
+    }
+}
 void GameClient::slot6C(int, int)
 {
     GAMECLIENT_FRONTIER("slot6C", "LocalProfileManager +0xA4 and DemoLibrary +0x44 (the recorded-demo registration) are unmapped");
@@ -2120,7 +2746,8 @@ void GameClient::setPause(bool paused)
     if (paused || !isDemoAtEnd())
     {
         m_paused = paused;
-        setSimulationRate(paused ? 0 : 100);
+        // [CHOSEN, not recovered] play resumes at the chosen speed; retail always resumes at 100.
+        setSimulationRate(paused ? 0 : demoPlaybackSpeed());
     }
 }
 bool GameClient::getPause()               { return m_paused; }                 //  (folded): +0x144
@@ -2232,6 +2859,7 @@ void GameClient::handleEvent(EventCategory category, unsigned int id, EventNode*
         player->rechargeNightVision();               // PE +0x2DC
         player->disableFlashBangEffect();            // PE +0x2E8
         player->resetOnDeath();                      // PE +0x2F4
+        demoTimelineDeath(playerId);                 // [CHOSEN, not recovered] the demo bar's markers
         gameLogic->killPlayer(player, false, flag);  // +0x6C
         break;
     }

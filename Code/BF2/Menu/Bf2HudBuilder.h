@@ -48,6 +48,7 @@ public:
                         int x, int y, int width, int height);
     bool setTextNodeString(std::string text);
     bool setTextNodeStyle(std::string font, int alignment);
+    bool setTextNodeOutLine(std::string font);   // 798760
     bool setTextNodeOutLineOffset(float x, float y);
     bool setTextNodeStringVariable(std::string variable);
     bool setNodeShowVariable(std::string name);
@@ -130,6 +131,8 @@ public:
     bool setOccupiedNodePosVariable(int index, std::string variable);
     bool createTransformNode(std::string parent, std::string name,
                             int x, int y, int width, int height);
+    bool createTileNode(std::string parent, std::string name,      // 79C110
+                        int x, int y, int width, int height);
     bool createObjectMarkerNode(std::string parent, std::string name,
                                int x, int y, int width, int height);
     bool setObjectMarkerNodeTexture(int index, std::string texture);

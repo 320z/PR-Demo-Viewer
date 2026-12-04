@@ -741,6 +741,37 @@ bool Bf2HudBuilder::setTextNodeStyle(std::string font, int alignment)
     return false;
 }
 
+// PE798760..7988DA. Loads the outline font into +90 and hands it to the text
+// node's style as its shadow font; no text node, font or style is the failure.
+bool Bf2HudBuilder::setTextNodeOutLine(std::string font)
+{
+    meme::Bf2TextNode* node = builderCast<meme::Bf2TextNode>(m_field014);
+    if (node && m_system) {
+        m_field090 = m_system->loadFont(font.c_str());          // System +80
+        if (m_field090) {
+            meme::Bf2Style* style = builderCast<meme::Bf2Style>(node->getStyleForHud()); // +D8
+            if (style) {
+                style->setShadowFont(static_cast<int>(m_field090));   // +5C
+                return true;
+            }
+        }
+    }
+    Debug(DebugTypeError, builderSource, 1313, "")
+        << "Failed setting outline on node: " << m_field018;
+    return false;
+}
+
+// [TEMP] [CHOSEN, not recovered] PE79C110 builds a meme "TileNode" (name + "TileNode"),
+// a class OpenBF2 has not recovered. Until it is, a transform node of the same name and
+// rectangle stands in, so the children attach and draw at the right place, untiled and
+// unclipped.
+// [RETIRE-WHEN: meme-tile-node]
+bool Bf2HudBuilder::createTileNode(std::string parent, std::string name,
+                                   int x, int y, int width, int height)
+{
+    return createTransformNode(parent, name, x, y, width, height);
+}
+
 // PE7988E0..7989A0. The offset reaches the node's style, not the node, and the
 // row answers a hard true once it finds one - never the setter's own result.
 bool Bf2HudBuilder::setTextNodeOutLineOffset(float x, float y)

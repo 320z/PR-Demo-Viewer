@@ -53,6 +53,7 @@
 #include "../../IO/Input/PlayerInput.h"        // setIsAIPlayer allocates one (0x114 B)
 #include "../GameServer/ServerInfo.h"          // the radio spam-filter settings - update()
 #include "../IGame.h"                          // game->sendGameEvent / sendGameEventIfPlaying
+#include "../IGameClient.h"                    // [CHOSEN, not recovered] the demo first-person view
 #include "../Common/GameEvent.h"               // PostRemoteEvent - emptyMineMap
 #include "../GameEvents/VoipOnOffEvent.h"       // setVoipEnabled's client-only relay
 #include "../GameEvents/SetNightVisionEvent.h"  // handleNightVision's client relay
@@ -698,8 +699,12 @@ void Player::setNetUpdate(io::BitStream& stream, float updateTime, bool ghostAct
     m_updateStartBitPos = stream.getBitPosition();
     makeRoomForNextUpdate(ghostActive);
 
-    if (m_head != m_next)
-        m_netUpdateBuffer[m_next] = m_netUpdateBuffer[m_head];   // rep movsd: the whole record
+    // Carry the previous record forward. PE 0x500570 compares [this+0x34] with [this+0x38] -
+    // m_prev with m_next - and copies the record at m_prev; makeRoomForNextUpdate has just set
+    // m_head equal to m_next, so a test against m_head never copies and every field the update
+    // does not carry was left as that ring slot held it four updates earlier.
+    if (m_prev != m_next)
+        m_netUpdateBuffer[m_next] = m_netUpdateBuffer[m_prev];   // rep movsd: the whole record
 
     NetUpdateSlot* const c = &m_netUpdateBuffer[m_next];
     // record +0x00, NOT buff[0]. The PE does `fld [ebp+0xC] / fstp [record]` at displacement
@@ -1421,9 +1426,18 @@ world::ICameraObject* Player::getCamera() const
 // Camera overrides resolve the vehicle's active camera directly. Preserve the repeated mode query.
 bool Player::hasFirstPersonView() const
 {
-    world::IPlayer* const localPlayer = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* localPlayer = world::playerManager->getLocalHumanPlayer();
     if (localPlayer != this)
-        return false;
+    {
+        // [CHOSEN, not recovered] A playing demo has no local player; the player its camera shows
+        // in first person takes that place, and the view mode it played in decides as below.
+        if (localPlayer || !game || !game->isPlayingDemo())
+            return false;
+        IGameClient* const client = static_cast<IGameClient*>(game->queryInterface(IID_IGameClient));
+        if (!client || client->getDemoFirstPersonPlayerId() != getId())
+            return false;
+        localPlayer = const_cast<Player*>(this);
+    }
 
     world::ICameraObject* camera = 0;
     if (m_overheadCameraEnabled || m_freeCameraEnabled)
@@ -4904,9 +4918,9 @@ void Player::setFlagHolder(bool holder)              { m_flagHolder = holder; } 
 bool Player::getFlagHolder() const                   { return m_flagHolder; }           // +0x124
 
 // the firing trio: 0x80F9390 / 0x80F93E0 / 0x80F9410
-// getFiringState IS NOT AN accessor. It ORs the live firing bool with a second field at +0x204,
-// so a player counts as firing when either is set. [UNRESOLVED] what +0x204 is - the ctor zeroes it
-// and nothing recovered writes it - but the OR is compiled and is reproduced.
+// getFiringState IS NOT AN accessor. It ORs the live firing bool with the remote fire latch at
+// +0x204 (set by applyNetUpdate, cleared by GameClient::stepWorld after this read), so a player
+// counts as firing when either is set.
 bool Player::getFiringState() const
 {
     return m_field160[0] != 0 || m_field204 != 0;            // +0x160 || +0x204

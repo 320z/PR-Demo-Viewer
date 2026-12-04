@@ -4,6 +4,8 @@
 #if !DEDICATED
 #include "../Game/IGameLogic.h"
 #include "../Game/IGame.h"
+#include "../Game/IGameClient.h"   // [CHOSEN, not recovered] mapViewPlayer
+#include "../Core/System.h"         // [CHOSEN, not recovered] WorldPref::getTickCount
 #include "../Game/GameLogic/CombatArea.h"
 #include "../Game/GameLogic/CombatAreaManager.h"
 #include "../Core/SettingsRepostitory.h"
@@ -80,6 +82,82 @@ namespace hfe { extern IBase* spawnManager; }
 // defined in Core/Globals.cpp - declared here the way Bf2ObjectMarkerNode.cpp declares it.
 namespace hfe { namespace world { extern IBase* heightmapCluster; } }
 namespace meme {
+namespace {
+// [CHOSEN, not recovered] The player the map is drawn for: the local human player or, during demo
+// playback, which has none, the player the demo camera follows (null in the free camera). Every
+// lookup of this file goes through it, so outside a demo the map is unchanged.
+hfe::world::IPlayer* mapViewPlayer()
+{
+    if (hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer())
+        return local;
+    if (!hfe::game || !hfe::game->isPlayingDemo())
+        return 0;
+    hfe::IGameClient* const client =
+        static_cast<hfe::IGameClient*>(hfe::game->queryInterface(hfe::IID_IGameClient));
+    // The rig keeps the last followed id in the free camera; the mode says who is followed.
+    const int id = client && !client->getIsDemoFreeFlying() ? client->getCurrentDemoPlayerId() : -1;
+    if (id >= 0)
+        return hfe::world::playerManager->getPlayerFromId(id);
+    // The free camera follows nobody: the map then draws for a spectator reference - the team 1
+    // player with the lowest id, else the lowest id at all - which only decides the colours
+    // (team 1 friendly, team 2 enemy). See mapIsSpectator. The map asks this hundreds of times a
+    // frame (once per classified object), so the reference is chosen once per world tick.
+    static int s_referenceTick = -1;
+    static int s_referenceId = -1;
+    const int tick = hfe::WorldPref::getTickCount();
+    if (tick == s_referenceTick) {
+        if (s_referenceId < 0) return 0;
+        if (hfe::world::IPlayer* const cached = hfe::world::playerManager->getPlayerFromId(s_referenceId))
+            return cached;
+    }
+    hfe::world::IPlayer* reference = 0;
+    const std::list<hfe::world::IPlayer*>& players =
+        hfe::world::playerManager->getPlayersSortedByScore();
+    for (std::list<hfe::world::IPlayer*>::const_iterator it = players.begin(); it != players.end();
+         ++it) {
+        hfe::world::IPlayer* const player = *it;
+        if (!player) continue;
+        const bool teamOne = player->getTeam() == 1;
+        const bool bestTeamOne = reference && reference->getTeam() == 1;
+        if (!reference || (teamOne && !bestTeamOne)
+                || (teamOne == bestTeamOne && player->getId() < reference->getId()))
+            reference = player;
+    }
+    s_referenceTick = tick;
+    s_referenceId = reference ? reference->getId() : -1;
+    return reference;
+}
+
+// [CHOSEN, not recovered] The demo camera's world transform, for the spectator map's arrow.
+bool demoCameraTransform(hfe::Mat4* out)
+{
+    if (!hfe::game || !hfe::game->isPlayingDemo())
+        return false;
+    hfe::IGameClient* const client =
+        static_cast<hfe::IGameClient*>(hfe::game->queryInterface(hfe::IID_IGameClient));
+    return client && client->getDemoViewTransform(out);
+}
+
+// [CHOSEN, not recovered] True during demo playback with the free camera: the map centres on the
+// camera (BF2HudManager::update) and its reference player gets no "you" icon.
+bool mapIsSpectator()
+{
+    if (hfe::world::playerManager->getLocalHumanPlayer() || !hfe::game || !hfe::game->isPlayingDemo())
+        return false;
+    hfe::IGameClient* const client =
+        static_cast<hfe::IGameClient*>(hfe::game->queryInterface(hfe::IID_IGameClient));
+    return client && (client->getIsDemoFreeFlying() || client->getCurrentDemoPlayerId() < 0);
+}
+
+// [CHOSEN, not recovered] A demo shows every player and vehicle of both teams, not only what the
+// followed player's team could see; enemies keep their enemy colour.
+bool mapShowsBothTeams()
+{
+    return !hfe::world::playerManager->getLocalHumanPlayer() && hfe::game
+        && hfe::game->isPlayingDemo();
+}
+}
+
 void Bf2MenuMapNode::setMinimapTexture(std::string name)
 {
     m_minimapTexture = m_system->loadTexture(name.c_str(), false);
@@ -134,7 +212,7 @@ void Bf2MenuMapNode::setAirstrikeMarker(hfe::Vec3 position, float duration)
 }
 void Bf2MenuMapNode::setUAVMarker(hfe::Vec3 position, float duration)
 {
-    hfe::world::IPlayer* player = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* player = mapViewPlayer();
     if (!player) return;
     // Only ordered equality with zero passes the commander's reload check.
     if (player->getIsCommander() && !(m_uavReloadRemaining == 0.0f)) return;
@@ -275,7 +353,7 @@ int Bf2MenuMapNode::applyZoom(int level, bool remember)
         if (m_zoomLevel == 2) {
             m_field704 = 1;
             m_field718 = 0;
-            hfe::world::IPlayer* player = hfe::world::playerManager->getLocalHumanPlayer();
+            hfe::world::IPlayer* player = mapViewPlayer();
             if (!m_overheadZoomActive) {
                 if (hfe::squadManager && player) {
                     const int id = player->getId();
@@ -285,7 +363,7 @@ int Bf2MenuMapNode::applyZoom(int level, bool remember)
             }
             updateCommanderZoom();
         } else {
-            hfe::world::IPlayer* player = hfe::world::playerManager->getLocalHumanPlayer();
+            hfe::world::IPlayer* player = mapViewPlayer();
             if (m_overheadZoomActive) m_overheadZoomActive = false;
             if (player) player->setCommanderCamOverhead(false);
             m_field704 = 1;
@@ -346,7 +424,7 @@ hfe::Vec2 Bf2MenuMapNode::getMapCenterOffset()
 }
 void Bf2MenuMapNode::updateCommanderZoom()
 {
-    hfe::world::IPlayer* player = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* player = mapViewPlayer();
     if (!player) return;
     hfe::world::ICameraObject* camera = hfe::hudManager->getCameraObject(player->getTeam());
     if (!camera) return;
@@ -374,7 +452,7 @@ void Bf2MenuMapNode::prepareOrder(int type)
 bool Bf2MenuMapNode::snapOrderToControlPoint(float scale, hfe::Vec2 position, float distance)
 {
     bool found = false;
-    if (!hfe::world::playerManager->getLocalHumanPlayer()) return false;
+    if (!mapViewPlayer()) return false;
     hfe::Vec2 selected{0, 0};
     if (!hfe::gameLogic) return false;
     using ControlPoints = std::map<unsigned int, hfe::world::IObject*>;
@@ -928,7 +1006,7 @@ void Bf2MenuMapNode::handleHudEvent(unsigned int id, hfe::EventNode*, void* data
 {
     // ds:A08F60 carries no null test, as shipped - the mini-map's arm does the same.
     // (Named localPlayer so the arms that fetch it again, as the shipped arms do, keep `local`.)
-    hfe::world::IPlayer* const localPlayer = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const localPlayer = mapViewPlayer();
 
     switch (id) {
     case 8:  resetSatelliteReload(); resetUAVReload(); return;
@@ -967,7 +1045,7 @@ void Bf2MenuMapNode::handleHudEvent(unsigned int id, hfe::EventNode*, void* data
         hfe::world::IPlayer* const target =
             hfe::world::playerManager->getPlayerFromId(playerId);       // +20
         hfe::world::IPlayer* const local =
-            hfe::world::playerManager->getLocalHumanPlayer();           // +30
+            mapViewPlayer();           // +30
         if (!local) return;
         if (playerId != local->getId()) return;                         // PE +50 = ELF +54
         applyPlayerRoleFilters(target);
@@ -983,7 +1061,7 @@ void Bf2MenuMapNode::handleHudEvent(unsigned int id, hfe::EventNode*, void* data
         hfe::world::IPlayer* const target =
             hfe::world::playerManager->getPlayerFromId(words[0]);
         hfe::world::IPlayer* const local =
-            hfe::world::playerManager->getLocalHumanPlayer();
+            mapViewPlayer();
         if (local && words[0] == local->getId()) applyPlayerRoleFilters(target);
         hfe::hudManager->setVehicleDropAvailability(
             *reinterpret_cast<const float*>(&words[1]));                // +330
@@ -1197,7 +1275,7 @@ void Bf2MenuMapNode::handleHudEvent(unsigned int id, hfe::EventNode*, void* data
         // Leave overhead zoom through the squad manager for commanders, or clear the local player's camera flag.
         if (m_commanderMode) {                                                     // +691
             if (m_zoomLevel == 2) return;                                          // +6D0
-            hfe::world::IPlayer* const player = hfe::world::playerManager->getLocalHumanPlayer();
+            hfe::world::IPlayer* const player = mapViewPlayer();
             if (!m_overheadZoomActive) return;                                     // +7F8
             if (hfe::squadManager && player)
                 static_cast<hfe::ISquadManager*>(hfe::squadManager)
@@ -1205,7 +1283,7 @@ void Bf2MenuMapNode::handleHudEvent(unsigned int id, hfe::EventNode*, void* data
             m_overheadZoomActive = false;
             return;
         } else {
-            hfe::world::IPlayer* const player = hfe::world::playerManager->getLocalHumanPlayer();
+            hfe::world::IPlayer* const player = mapViewPlayer();
             if (m_overheadZoomActive) m_overheadZoomActive = false;
             if (!player) return;
             player->setCommanderCamOverhead(false);                                // PE +C4
@@ -1270,7 +1348,7 @@ void Bf2MenuMapNode::setHudMode(int mode)
     // ignores, gets the row-2 filters, m_field674 = 1, the UAV state cleared and
     // the local player's role filters on top.
     // ds:A08F60 is dereferenced with no null test, as shipped.
-    hfe::world::IPlayer* const player = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const player = mapViewPlayer();
     applyFilterSet(m_filterSets[2]);
     m_field674 = 1;
     m_uavState = false;                                  // +AE8
@@ -1409,7 +1487,7 @@ void Bf2MenuMapNode::applyMenuMapAlphas()
 // separate getLocalHumanPlayer call - the prologue's answer is not reused.
 void Bf2MenuMapNode::clearOverheadCamera()
 {
-    hfe::world::IPlayer* const player = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const player = mapViewPlayer();
     if (m_overheadZoomActive) m_overheadZoomActive = false;           // +7F8
     if (player) player->setCommanderCamOverhead(false);               // PE +C4 = ELF +C8
 }
@@ -1461,7 +1539,7 @@ void Bf2MenuMapNode::setCommanderZoom(int level, bool remember)
     m_zoomLevel = level;                                 // +6D0
     if (!remember) return;
     const int type = hfe::hudManager->getPlayerVehicleType(
-        hfe::world::playerManager->getLocalHumanPlayer());                   // both unguarded
+        mapViewPlayer());                   // both unguarded
     if (type >= 0 && type < 40) savedZoomSlot(type) = level;
 }
 
@@ -1474,7 +1552,7 @@ int& Bf2MenuMapNode::savedZoomSlot(int type)
 // Centers the map on the local player's vehicle.
 void Bf2MenuMapNode::recenterOnPlayer()
 {
-    hfe::world::IPlayer* const player = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const player = mapViewPlayer();
     if (!player) return;
     if (!player->getVehicle()) return;                   // PE +44 = ELF +48
     const hfe::Mat4& transform = player->getVehicle()->getAbsoluteTransformation();
@@ -1540,7 +1618,7 @@ void Bf2MenuMapNode::setExpanded(bool expanded)
         setViewCenter(hfe::Vec2{0.0f, 0.0f});
         // The same 0..40 walk 772810 does on the way in - see savedZoomSlot.
         const int type = hfe::hudManager->getPlayerVehicleType(
-            hfe::world::playerManager->getLocalHumanPlayer());        // +74, both unguarded
+            mapViewPlayer());        // +74, both unguarded
         if (type >= 0 && type < 40) setZoom(savedZoomSlot(type), true);
         else                        setZoom(0, true);
     }
@@ -1606,6 +1684,12 @@ float Bf2MenuMapNode::getZoomExponent(int level)
 // behaviour: a NaN exponent or scaled size takes the write arm.
 void Bf2MenuMapNode::addMapIcon(unsigned int type, MapIconRecord& icon)
 {
+    // [CHOSEN, not recovered] A demo files enemy soldiers (23) and vehicles (18) under the
+    // friendly types, whose filter shows them; their enemy colour was set by colorMapIcon.
+    if (mapShowsBothTeams()) {
+        if (type == 23) type = 22;
+        else if (type == 18) type = 17;
+    }
     if (!isMapFilterEnabled(type)) return;
     if (shouldScaleMapIcon(type)) {
         if (m_iconScales[type].x >= 0.0f
@@ -1812,7 +1896,7 @@ void Bf2MenuMapNode::drawMapTint(int texture, const Color* color, const Rect*,
 bool Bf2MenuMapNode::updateCombatAreaTexture(bool measureOnly)
 {
     hfe::CombatAreaManager* const manager = hfe::CombatAreaManager::getInstance();
-    hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const local = mapViewPlayer();
     if (!manager) return false;
 
     std::uint32_t activeMask = 0;
@@ -2044,7 +2128,7 @@ void Bf2MenuMapNode::paintSelf(System* system, const NodeState* state,
         m_worldToMapScale = 1.0f / static_cast<float>(worldX);
     }
 
-    hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const local = mapViewPlayer();
     if (!local) return;
     if (local->getVehicle())
         local->getVehicle()->queryInterface(hfe::world::IID_IPlayerControlObject);
@@ -2119,7 +2203,24 @@ void Bf2MenuMapNode::paintSelf(System* system, const NodeState* state,
     if (isMapFilterEnabled(22) || isMapFilterEnabled(23)
             || isMapFilterEnabled(37) || isMapFilterEnabled(39))
         collectIconFamily783440();
-    if (local->getIsAlive() && isMapFilterEnabled(6)) collectLocalPlayerIcon();
+    // [CHOSEN, not recovered] The spectator map's "you" is the demo camera: collectLocalPlayerIcon's
+    // arrow at the camera's position, turned to its view direction.
+    if (mapIsSpectator()) {
+        hfe::Mat4 view;
+        if (isMapFilterEnabled(6) && demoCameraTransform(&view)) {
+            MapIconRecord arrow;
+            arrow.position = hfe::Vec2{0.0f, 0.0f};
+            arrow.size = hfe::Vec2{50.0f, 70.0f};
+            arrow.texture = m_field93c[18];
+            arrow.clampToVisibleMap = true;
+            projectWorldPosition(hfe::Vec3{view.m[12], view.m[13], view.m[14]}, &arrow);
+            arrow.color = Color{1.0f, 1.0f, 1.0f, m_field6fc};
+            arrow.rotation = m_field76c - std::atan2(view.m[8], view.m[10]);
+            addMapIcon(6, arrow);
+        }
+    } else if (local->getIsAlive() && isMapFilterEnabled(6)) {
+        collectLocalPlayerIcon();
+    }
     if (isMapFilterEnabled(38)) collectSquadRequestIcons();
     if (isMapFilterEnabled(16)) collectIconFamily77E500();
     if (isMapFilterEnabled(31) && m_field708[0] > 0.01) collectSpawnGroupIcons();
@@ -2276,7 +2377,7 @@ void Bf2MenuMapNode::updateSupplyLine(System* system)
 void Bf2MenuMapNode::drawSupplyLine(const Rect* adjusted, const Rect* bounds, System* system,
                                     RenderContext* context)
 {
-    hfe::world::playerManager->getLocalHumanPlayer()->getTeam();                    // +0x30, client +0xE4
+    mapViewPlayer()->getTeam();                    // +0x30, client +0xE4
     const float alpha = m_field708[2] - 0.7f;                                       // +710, ds:91979C
     if (!(alpha > 0.0f))                                                            // ds:93C850
         return;
@@ -2316,7 +2417,7 @@ void Bf2MenuMapNode::drawMapFrame(int texture, const Rect* bounds,
 void Bf2MenuMapNode::collectSupplyLineIcons(const Rect* bounds)
 {
     hfe::world::IPlayer* const local =
-        hfe::world::playerManager->getLocalHumanPlayer();
+        mapViewPlayer();
     if (!local || !hfe::gameLogic) return;
 
     const int localTeam = local->getTeam();
@@ -2425,7 +2526,7 @@ int __stdcall classifyObjectForMap(hfe::world::IObject* object,
                                    hfe::world::IPlayer** ownerOut)
 {
     hfe::world::IPlayer* const local =
-        hfe::world::playerManager->getLocalHumanPlayer();
+        mapViewPlayer();
     hfe::world::IPlayer* owner = nullptr;
     int type = 5;
 
@@ -2436,7 +2537,7 @@ int __stdcall classifyObjectForMap(hfe::world::IObject* object,
         if (soldier) {
             owner = soldier->getOccupingPlayer();
             if (owner) {
-                if (owner == local) type = 37;
+                if (owner == local && !mapIsSpectator()) type = 37;   // [CHOSEN] spectator: no "you"
                 else if (owner->getTeam() == local->getTeam()) type = 22;
                 else if (owner->getTeam() != local->getTeam()) type = 23;
             }
@@ -2467,7 +2568,7 @@ int __stdcall classifyObjectForMap(hfe::world::IObject* object,
                         const int secondPcoTeam = pco->getTeam();
                         type = secondPcoTeam == localTeam ? 17 : 18;
                     }
-                } else if (owner == local) {
+                } else if (owner == local && !mapIsSpectator()) {   // [CHOSEN] spectator: no "you"
                     type = 36;
                 } else if (owner->getTeam() == local->getTeam()) {
                     type = 17;
@@ -2564,7 +2665,7 @@ void Bf2MenuMapNode::populatePlayerMapIcon(hfe::world::IPlayer* player,
         if (rotateOut) *rotateOut = true;
         icon->size = hfe::Vec2{32.0f, 32.0f};
         hfe::world::IPlayer* const local =
-            hfe::world::playerManager->getLocalHumanPlayer();
+            mapViewPlayer();
         int side = 1;
         if (local) {
             const int localTeam = local->getTeam();
@@ -2758,7 +2859,7 @@ bool Bf2MenuMapNode::resolveTimedMarker(int networkId,
     colorMapIcon(player, icon, 15, true);
 
     hfe::world::IPlayer* const local =
-        hfe::world::playerManager->getLocalHumanPlayer();
+        mapViewPlayer();
     if (marker->kind == 1) {
         if (local) {
             if (marker->field18 > 0.0f || m_fielda18)
@@ -2795,7 +2896,7 @@ void Bf2MenuMapNode::colorMapIcon(hfe::world::IPlayer* player,
                                    bool compareTeam)
 {
     hfe::world::IPlayer* const local =
-        hfe::world::playerManager->getLocalHumanPlayer();
+        mapViewPlayer();
     const int mode = hfe::hudManager->getMode();
     if (!icon) return;
 
@@ -3012,7 +3113,7 @@ void Bf2MenuMapNode::collectIconFamily783F90()
     std::map<unsigned int, hfe::world::IObject*>* const objects =
         hfe::gameLogic->getPcoMap();
     hfe::world::IPlayer* const local =
-        hfe::world::playerManager->getLocalHumanPlayer();
+        mapViewPlayer();
 
     for (std::map<unsigned int, hfe::world::IObject*>::iterator objectIt =
              objects->begin(); objectIt != objects->end(); ++objectIt) {
@@ -3101,7 +3202,9 @@ void Bf2MenuMapNode::collectIconFamily783F90()
             enabled = isMapFilterEnabled(static_cast<unsigned int>(type));
             break;
         case 18:
-            if (!closeOrMarked && m_field674 == 1)
+            if (mapShowsBothTeams())                     // [CHOSEN, not recovered] see the helper
+                enabled = isMapFilterEnabled(17);
+            else if (!closeOrMarked && m_field674 == 1)
                 enabled = isMapFilterEnabled(18);
             break;
         case 36:
@@ -3291,7 +3394,7 @@ void Bf2MenuMapNode::collectIconFamily783F90()
 void Bf2MenuMapNode::collectControlPointIcons(bool supplyLine)
 {
     hfe::world::IPlayer* const local =
-        hfe::world::playerManager->getLocalHumanPlayer();
+        mapViewPlayer();
     if (!hfe::gameLogic || !local) return;
 
     typedef std::map<unsigned int, hfe::world::IObject*> ControlPointMap;
@@ -3506,7 +3609,7 @@ void Bf2MenuMapNode::collectControlPointIcons(bool supplyLine)
 // alive, otherwise the local squad's leader. Only a live leader counts.
 int Bf2MenuMapNode::getSquadLeaderNetworkId(int squad)
 {
-    hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const local = mapViewPlayer();
     int playerId = -1;
     if (!local)
         return -1;
@@ -3608,7 +3711,7 @@ bool Bf2MenuMapNode::addOrderIcons(hfe::SquadOrder* order, int squad, int leader
     line.a = hfe::Vec2{0.0f, 0.0f};
     line.b = hfe::Vec2{0.0f, 0.0f};
     MapIconRecord marker;
-    hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const local = mapViewPlayer();
     marker.size = hfe::Vec2{15.0f, 31.0f};
     marker.clampToVisibleMap = false;
     unsigned int type = 21;                              // commander order
@@ -3705,7 +3808,7 @@ void Bf2MenuMapNode::styleOrderIcons(int kind, MapLineRecord* line, MapIconRecor
 // players; anyone else: their own squad. getCommander() is asked twice per squad.
 void Bf2MenuMapNode::collectSquadOrderIcons(const Rect* bounds)
 {
-    hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const local = mapViewPlayer();
     if (!local)
         return;
     if (local->getIsCommander()) {                                                    // PE +110
@@ -3743,7 +3846,7 @@ void Bf2MenuMapNode::collectSquadOrderIcons(const Rect* bounds)
 // filter 21. collectSquadOrderIcons' exact twin over getCommanderOrders (+14), kind 1.
 void Bf2MenuMapNode::collectCommanderOrderIcons(const Rect* bounds)
 {
-    hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const local = mapViewPlayer();
     if (!local)
         return;
     if (local->getIsCommander()) {
@@ -3784,7 +3887,7 @@ void Bf2MenuMapNode::collectCommanderOrderIcons(const Rect* bounds)
 // squad: MSVC inlined 772AC0 there with -1. Every request lands on the commander's own line start.
 void Bf2MenuMapNode::collectRequestIcons(const Rect* bounds)
 {
-    hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const local = mapViewPlayer();
     if (!local)
         return;
     hfe::ISquadManager* const squads = static_cast<hfe::ISquadManager*>(hfe::squadManager);
@@ -3827,7 +3930,7 @@ void Bf2MenuMapNode::collectIconFamily783440()
     const std::list<hfe::world::IPlayer*>& players =
         hfe::world::playerManager->getPlayers();
     hfe::world::IPlayer* const local =
-        hfe::world::playerManager->getLocalHumanPlayer();
+        mapViewPlayer();
 
     m_playerTeamPresent[0] = false;
     m_playerTeamPresent[1] = false;
@@ -3914,6 +4017,8 @@ void Bf2MenuMapNode::collectIconFamily783440()
             }
         }
 
+        if (mapShowsBothTeams())                         // [CHOSEN, not recovered] see the helper
+            sameTeamOrNear = true;
         if (!m_field674 || (m_field674 == 1 && !sameTeamOrNear))
             enabled = false;
 
@@ -3934,8 +4039,8 @@ void Bf2MenuMapNode::collectIconFamily783440()
         if (!roleEnabled) {
             enabled = false;
         } else if (type == 22 || type == 23) {
-            if (enabled)
-                enabled = isMapFilterEnabled(static_cast<unsigned int>(type));
+            if (enabled)                                 // a demo filters enemies as friends
+                enabled = isMapFilterEnabled(mapShowsBothTeams() ? 22u : static_cast<unsigned int>(type));
         } else if (type == 37) {
             if (hfe::hudManager->isPlayerAlive(player))
                 icon.texture = m_field9a8[2];
@@ -4162,7 +4267,7 @@ void Bf2MenuMapNode::collectIconFamily783440()
 // Kit and vehicle flags share native storage but represent separate filter tables.
 void Bf2MenuMapNode::collectLocalPlayerIcon()
 {
-    hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const local = mapViewPlayer();
 
     MapIconRecord icon;
     icon.position = hfe::Vec2{0.0f, 0.0f};
@@ -4221,7 +4326,7 @@ void Bf2MenuMapNode::collectSquadRequestIcons()
     MapIconRecord icon;                                                     // 773590, inlined
     const std::list<hfe::world::IPlayer*>& players =
         hfe::world::playerManager->getPlayers();                             // PE +40
-    hfe::world::playerManager->getLocalHumanPlayer();                        // PE +30, discarded
+    mapViewPlayer();                        // PE +30, discarded
     for (std::list<hfe::world::IPlayer*>::const_iterator it = players.begin();
          it != players.end(); ++it) {
         hfe::world::IPlayer* const player = *it;
@@ -4310,7 +4415,7 @@ void Bf2MenuMapNode::collectIconFamily77E500()
     StrategicObjectMap* const strategicObjects =
         hfe::gameLogic->getStrategicObjectMap();
     hfe::world::IPlayer* const local =
-        hfe::world::playerManager->getLocalHumanPlayer();
+        mapViewPlayer();
 
     for (StrategicObjectMap::iterator it = strategicObjects->begin();
          it != strategicObjects->end(); ++it) {
@@ -4381,7 +4486,7 @@ void Bf2MenuMapNode::collectSpawnGroupIcons()
     if (!m_playerTeamPresent[0] && team1.empty()) m_field09c = true;
     if (!m_playerTeamPresent[1] && team2.empty()) m_field09d = true;
 
-    hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const local = mapViewPlayer();
     if (!local)
         return;
 
@@ -4432,7 +4537,7 @@ void Bf2MenuMapNode::collectIconFamily7820E0()
     // as shipped; it selects the neutral/enemy palette entry used as the seed
     // before populateNetworkIcon gets a chance to replace the record.
     hfe::world::IPlayer* const local =
-        hfe::world::playerManager->getLocalHumanPlayer();
+        mapViewPlayer();
 
     for (std::vector<MapTimedMarker>::const_iterator marker =
              m_timedMarkers.begin();
@@ -4562,7 +4667,7 @@ void Bf2MenuMapNode::collectIconFamily77FC30()
 
                         if (occupant) {
                             hfe::world::IPlayer* const local =
-                                hfe::world::playerManager->getLocalHumanPlayer();
+                                mapViewPlayer();
                             if (local) {
                                 const int localTeam = local->getTeam();
                                 const int occupantTeam = occupant->getTeam();
@@ -4696,7 +4801,7 @@ void Bf2MenuMapNode::drawSatellite(System* system, const Rect* bounds,
                                    RenderContext* context)
 {
     if (!m_fielda90) return;
-    if (!hfe::world::playerManager->getLocalHumanPlayer()) return;
+    if (!mapViewPlayer()) return;
 
     Rect scan;
     scan.x = m_fieldb5c.x + m_satelliteScanX
@@ -4864,7 +4969,7 @@ hfe::Vec2 Bf2MenuMapNode::mapPointerToMapCoordinates(hfe::Vec2 pointer, hfe::Vec
     out.y = 0.0f;
     if (m_overheadZoomActive) {
         // Projects the commander's pointer from the overhead camera into world space.
-        hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer(); // +0x30
+        hfe::world::IPlayer* const local = mapViewPlayer(); // +0x30
         if (!local)
             return out;
         hfe::Vec3 hit = {0.0f, 0.0f, 0.0f};                              // [ebp-44h]
@@ -4937,7 +5042,7 @@ hfe::Vec2 Bf2MenuMapNode::getPointerMapPosition(System* system)
 bool Bf2MenuMapNode::pickSquadRequest(float scale, hfe::Vec2 position, float maxDistance)
 {
     bool found = false;
-    hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();   // +0x30
+    hfe::world::IPlayer* const local = mapViewPlayer();   // +0x30
     if (!local)
         return found;
     for (int squad = 0; squad < 10; ++squad) {
@@ -4973,7 +5078,7 @@ bool Bf2MenuMapNode::pickSquadRequest(float scale, hfe::Vec2 position, float max
 unsigned short Bf2MenuMapNode::pickEnemyVehicle(float scale, hfe::Vec2 position,
                                                 float maxDistance)
 {
-    hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();   // +0x30
+    hfe::world::IPlayer* const local = mapViewPlayer();   // +0x30
     if (!local || !hfe::gameLogic)
         return 0;
     // one expression: the manager's vtable is loaded before getTeam is asked (77B441), then the
@@ -5040,7 +5145,7 @@ bool Bf2MenuMapNode::pickSpawnGroup(float scale, hfe::Vec2 position, float maxDi
         static_cast<hfe::SpawnManager*>(hfe::spawnManager);          // ds:0x9E5680
     if (!manager)
         return true;
-    hfe::world::IPlayer* const player = hfe::world::playerManager->getLocalHumanPlayer();
+    hfe::world::IPlayer* const player = mapViewPlayer();
     if (!player)
         return true;
 
@@ -5248,7 +5353,7 @@ bool Bf2MenuMapNode::onEvent1(System* system, const Rect*, const NodeState*,
 
         // Handles the player's map selection.
         hfe::world::IPlayer* const hit = hfe::world::playerManager->getPlayerFromId(playerId);  // +0x20
-        hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();   // +0x30
+        hfe::world::IPlayer* const local = mapViewPlayer();   // +0x30
         if (local && hit) {
             const int localTeam = local->getTeam();                       // client +0xE4, asked first
             if (hit->getTeam() != localTeam)
@@ -5645,7 +5750,7 @@ void Bf2MenuMapNode::updateSatelliteScan(float delta)
     }
     else
     {
-        hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+        hfe::world::IPlayer* const local = mapViewPlayer();
         if (local && local->getSatelliteIsReady())      // +0x124
         {
             m_satelliteReloading       = false;
@@ -5691,7 +5796,7 @@ void Bf2MenuMapNode::updateUav(float delta)
         }
         else
         {
-            hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+            hfe::world::IPlayer* const local = mapViewPlayer();
             if (local && local->getUAVIsReady())    // ELF +0x11C
             {
                 m_uavReloading       = false;
@@ -5708,7 +5813,7 @@ void Bf2MenuMapNode::updateUav(float delta)
 
         if (m_uavActive)
         {
-            hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+            hfe::world::IPlayer* const local = mapViewPlayer();
             if (local && !local->getIsAIPlayer())   // ELF +0x64
             {
                 // Publish the UAV-offline notice on the team radio channel.
@@ -5929,8 +6034,11 @@ void Bf2MenuMapNode::update(float delta)
         ratio = 1.0f - (m_field778.y / getSize().y);
     m_field694 = ratio;
 
-    // Skip geometry updates once zoom has settled on an unexpanded map.
-    if (!(m_field68d && !m_field774 && (ratio > 0.0f || m_expandedMap)))
+    // The geometry block runs while the node is off its mini size, while the zoom/heading turn
+    // is still settling, or while an unexpanded node is still above its mini size. BF2.exe
+    // 0x77C330 (..0x77C7D4): `!+68D || +774 || (0 < ratio && !+68E)` - the last term was carried
+    // with its sign inverted (`ratio <= 0`).
+    if (!m_field68d || m_field774 || (0.0f < ratio && !m_expandedMap))
     {
         const bool snap = m_overheadZoomActive;         // +7F8, tested at every geometry site
 
@@ -5953,7 +6061,7 @@ void Bf2MenuMapNode::update(float delta)
         easeToward(m_fielda5c, m_maxCenterX, 0.001f, delta, -6.0f, snap);
 
         // Gas or the blinding-light debug flag immediately suppresses the map fade.
-        hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();
+        hfe::world::IPlayer* const local = mapViewPlayer();
         if (local && !local->getIsManDown() && local->getIsAlive()
             && (hfe::world::blindingLightDamageShow || local->getIsGassed()))
         {

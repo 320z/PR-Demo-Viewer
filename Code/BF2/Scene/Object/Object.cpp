@@ -1496,6 +1496,19 @@ void Object::removeChild(IObject* object)
     if (!object || !object_detail::LayoutAccess::parent(object))
         return;
 
+    // [CHOSEN, not recovered] The root's next-to-check chain also links the collision responses
+    // of the child's descendants (StaticResponsePhysics::addToTmpResponseList walks the whole
+    // subtree), but setResponseCacheToDirty returns at once when the child itself has no
+    // response. Destroying such a child then freed responses the chain still linked, and the next
+    // dirty walk (StaticResponsePhysics::setDirtyNextToCheck) read freed memory after any mass
+    // destruction - a world reset, a backward demo seek, the game's exit - with GSUseObjectCache 0,
+    // where destroyed objects are freed rather than parked in the cache. The
+    // root's chain is reset here while the whole subtree is alive; it relinks lazily from the
+    // live hierarchy (getNextToCheck), so an extra reset costs one rebuild.
+    if (IObject* const root = getRootParent(object))
+        if (void* const rootResponse = object_detail::LayoutAccess::responsePhysics(root))
+            static_cast<IResponsePhysics*>(rootResponse)->setDirtyNextToCheck();
+
     setResponseCacheToDirty(object);
     void* childPhysicsNode = object_detail::LayoutAccess::physicsNode(object);
     if (childPhysicsNode)

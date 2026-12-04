@@ -1020,7 +1020,9 @@ bool BF2HudManager::isPlayerOnFoot(world::IPlayer* player)
 
 int BF2HudManager::getLocalPlayerTeam()
 {
-    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    // [CHOSEN, not recovered] hudViewPlayer: in a demo shown in first person, the shown player's
+    // team (the HUD's player block now runs for that player and asks the scores by this team).
+    world::IPlayer* player = hudViewPlayer();
     return player ? player->getTeam() : 0;
 }
 

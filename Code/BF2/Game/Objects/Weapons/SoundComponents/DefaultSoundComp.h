@@ -107,7 +107,17 @@ private:
     /* +0x57 */ bool m_continuousFirePlaying;
     /* +0x58 */ bool m_hadFourSampleStart;
     /* +0x59 */ bool m_enabled;
+    // [CHOSEN, not recovered] +0x5A is shipped alignment padding: the playing continuous fire
+    // sound is a first-person variant (see syncContinuousFireView). The layout is unchanged.
+    /* +0x5A */ bool m_continuousFire1P;
     /* +0x5C */ int m_lastEnableTick;
+
+public:
+    // [CHOSEN, not recovered] OpenBF2 addition for demo playback: a continuous fire sound (a burst
+    // or a vehicle horn) picks its first- or third-person variant once, when it starts; when the
+    // demo's first-person view moves to or from its player the variant is swapped here, instead of
+    // the first-person one playing on until the trigger is released.
+    void syncContinuousFireView();
 };
 
 class DefaultSoundCompTemplate : public IWeaponCompTemplate, public io::IConsoleSaveable

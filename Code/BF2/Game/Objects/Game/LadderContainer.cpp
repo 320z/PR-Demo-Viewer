@@ -478,8 +478,10 @@ void LadderContainer::updateClimbAnimation(float)
     {
         m_activeAnimationSystem->clearTriggerMessage(2);
         m_activeAnimationSystem->setTriggerMessage(1);
+        // one cycle per two steps: ELF 0x0818bef4 is FADD ST0,ST0 (2 * step size, 0.6 m at the
+        // default 0.3), not step size squared (0.09 m - the 3P climb restarted ~7 times too often)
         phase = (getAbsolutePosition().y - m_ladder->getAbsoluteBottomReal())
-            / (*ladder_detail::ladderStepSize * *ladder_detail::ladderStepSize);
+            / (*ladder_detail::ladderStepSize + *ladder_detail::ladderStepSize);
         if (phase > 1.0f)
             phase -= static_cast<float>(std::floor(phase));
     }

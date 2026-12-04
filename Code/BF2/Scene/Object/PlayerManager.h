@@ -133,6 +133,18 @@ public:
     // ClassManager factory registered by ModuleBF2. The singleton row belongs to world::Module.
     static IBase* create(unsigned int iid, IBase* outer);
 
+    // [CHOSEN, not recovered] OpenBF2 addition for demo playback, read by the renderer: the player
+    // whose view is shown - the local human player, else the player a playing demo shows in first
+    // person (GameClient sets the id every frame, -1 for none). The renderer treats that player's
+    // vehicle as the local player's: the first-person cockpit queue, its lighting and shadows.
+    void setDemoViewPlayerId(int id) { m_demoViewPlayerId = id; }
+    IPlayer* getViewPlayer()
+    {
+        if (IPlayer* const local = getLocalHumanPlayer())
+            return local;
+        return m_demoViewPlayerId >= 0 ? getPlayerFromId(m_demoViewPlayerId) : 0;
+    }
+
 private:
     // Non-virtual, by-value signatures are attested by the ELF mangled names. Both helpers refill
     // the same +0x14 output scratch list; +0x10 is the shared filter scratch list.
@@ -166,6 +178,9 @@ private:
     // [UNRESOLVED] +0x4C. Set to 0 by the constructor (0x82FFCCA) and read by nothing that has been
     // recovered. Modelled because the layout requires it; deliberately unnamed.
     /* +0x4C */ int m_unknown4C;
+
+    // [CHOSEN, not recovered] after the shipped record: see getViewPlayer.
+    int m_demoViewPlayerId;
 };
 
 // Shared player-manager singleton. Keep every declaration typed identically for MSVC linkage.

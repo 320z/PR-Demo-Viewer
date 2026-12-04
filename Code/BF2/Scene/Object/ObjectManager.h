@@ -302,6 +302,13 @@ public:
     void updateObjectInCuller(IObject* object);
     void removeObjectFromCuller(IObject* object);
 
+    // [CHOSEN, not recovered] OpenBF2 addition for demo seeks. The client updates objects far from
+    // the camera only once the tick count reaches m_clientUpdateTick; a seek back (or the demo
+    // bar's timeline pass, which runs to the end and back) moves the tick count back without the
+    // level unload whose deleteAllRegisteredObjects resets it, so far objects stopped updating
+    // until playback caught up. This is that reset, for the demo's rewinds.
+    void resetClientUpdateTick() { m_clientUpdateTick = 0; }
+
 private:
     void getObjectsFromGridByRadiusInternal(bool collisionObjects, bool latencyObjects,
                                             const Vec3& centre, float radius,

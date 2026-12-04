@@ -53,6 +53,7 @@ public:
     void addPlayerInput(const io::PlayerInput&);
     void visualUpdate(float, float, float, int);                // client-side path
     bool allowRendering() const;                                //    [CHOSEN bool]
+    bool isSeeking() const;                 // [CHOSEN, not recovered] a demo seek is fast-forwarding
     DemoRecorder* recorder() const { return demoRecorder; }     // [CHOSEN] accessor: BF2Engine::mainLoop hands +0x08 to BF2Render (BF2.exe 0x40CA80)
     io::IStream* openFileForWriting(const char*);                 // timedemo report files
 

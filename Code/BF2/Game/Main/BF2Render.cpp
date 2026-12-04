@@ -28,6 +28,7 @@
 #include "../../Scene/Object/PlayerManager.h"    // world::playerManager (ds:0xA08F60)
 #include "../DemoRecorder/DemoConfig.h"          // getFOV / getAspect on the embedded config
 #include "../DemoRecorder/DemoRecorder.h"
+#include "../DemoRecorder/DemoSpectatorCamera.h"   // [CHOSEN, not recovered] the first-person fov
 #include "../Objects/ICameraObject.h"            // getTransformation(float) at +0x10
 #include "../Objects/IPlayer.h"                  // getCamera (+0x17C) and getFov (+0x8C)
 #include "../../Physics/LatencyCompensation.h"   // the two frame-telemetry words render publishes
@@ -334,9 +335,31 @@ bool BF2Render::render(double frameTime, DemoRecorder* recorder)
         recorder->getPlaybackMatrixAndFOV(&transform, 0);
         const float fov    = recorder->demoConfig.getFOV();
         const float aspect = recorder->demoConfig.getAspect();
-        m_renderer->getRenderView()->setFov(fov);                  // +0x1C
+        // [CHOSEN, not recovered] A demo shown in first person takes that player's field of view
+        // - the weapon zoom - the way the local player's path below does; the player's own value
+        // starts at 0 until a zoom or a view change sets it, so the camera's active one stands in.
+        float shownFov = 0.0f;
+        if (recorder->demoSpectatorCamera) {
+            const int shownId = recorder->demoSpectatorCamera->getFirstPersonPlayerId();
+            if (world::IPlayer* const shown =
+                    shownId >= 0 ? world::playerManager->getPlayerFromId(shownId) : 0) {
+                shownFov = shown->getFov();
+                if (shownFov <= 0.0f) shownFov = shown->getEndFov();
+                if (shownFov <= 0.0f && shown->getCamera()) shownFov = shown->getCamera()->getActiveFOV();
+            }
+        }
+        if (shownFov > 0.0f)
+            m_renderer->getRenderView()->setAdjustedFov(shownFov);  // +0x18, as the local path
+        else
+            m_renderer->getRenderView()->setFov(fov);              // +0x1C
         m_renderer->getRenderView()->setViewMatrix(transform.m);   // +0x60
-        m_renderer->getRenderView()->setAspect(aspect);            // +0x40
+        // [CHOSEN, not recovered] The demo config's render size (demo.renderWidth/renderHeight,
+        // 400x300 = 4:3 unless the .con sets it) sets the view's aspect every frame as shipped,
+        // which stretches the demo in a widescreen window. Without a size of its own in the .con, the
+        // view keeps the window's aspect, which Renderer::initialize sets from the display mode,
+        // as in live play.
+        if (recorder->demoConfig.renderWidth != 400 || recorder->demoConfig.renderHeight != 300)
+            m_renderer->getRenderView()->setAspect(aspect);        // +0x40
     }
     else if (world::playerManager->getLocalHumanPlayer())
     {

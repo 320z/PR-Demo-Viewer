@@ -8,9 +8,15 @@
 #include "../Objects/IObject.h"
 #include "../Objects/IObjectTemplate.h"
 #include "../Objects/IPlayer.h"
+#include "../Objects/ICameraObject.h"     // [CHOSEN, not recovered] the first-person view
 #include "../Objects/Base/FreeCamera.h"
+#include "../Objects/Game/Soldier.h"        // [CHOSEN, not recovered] refreshDemoView
+#include "../Objects/Weapons/GenericFireArm.h"   // [CHOSEN, not recovered] refreshZoomForDemoView
+#include "../../Scene/Object/ObjectTypes/Game/IPlayerControlObject.h"
 #include "../Utility/Vars.h"
+#include "../../Physics/HeightmapCluster.h"   // [CHOSEN, not recovered] the driven free camera's ground
 #include "../../Core/Ids.h"
+#include "../../Core/System.h"              // [CHOSEN, not recovered] the first-person view's clock
 #include "../../IO/Console/Console.h"
 #include "../../IO/Input/PlayerInput.h"
 #include "../../Scene/Object/PlayerManager.h"
@@ -24,6 +30,12 @@
 
 namespace dice {
 namespace hfe {
+
+// [CHOSEN, not recovered] Game/Objects/Game/PlayerControlObject.cpp: puts the sound listener back
+// outside the vehicle the first-person view leaves, or inside the seat it takes.
+namespace world { void resetDemoListenerEnvironment(); void applyDemoListenerEnvironment(IObject* seat); }
+// Core/Globals.cpp, as FreeCamera.cpp declares it.
+namespace world { extern IBase* heightmapCluster; }
 
 namespace {
 
@@ -39,6 +51,15 @@ float* g_360captureAngle   = Vars::getFloat("demo-cam-360-capture-move", 0.0f);
 // Simulation rates, in percent, for weapon keys 1..9. [INFERRED] constness.
 const int g_slomoRatios[9] = { 0, 100, 5, 25, 50, 75, 150, 300, 1000 };
 
+// [CHOSEN, not recovered] A living player in a vehicle other than his own soldier and his free
+// camera: the vehicles whose camera has a cockpit view.
+inline bool inCockpitVehicle(world::IPlayer* player)
+{
+    world::IObject* const vehicle = player->getVehicle();
+    return player->getIsAlive() && vehicle && vehicle != player->getDefaultVehicle()
+        && vehicle != player->getFreeCamera();
+}
+
 // [CHOSEN, not recovered] helper for the mapping test the shipped bodies inline.
 inline float mappedInput(const io::PlayerInput& input, io::PlayerInputMap index)
 {
@@ -51,7 +72,57 @@ inline float clampFloat(float value, float low, float high)
     return value >= low ? (value > high ? high : value) : low;
 }
 
+// [CHOSEN, not recovered] The cinematic camera (see the header): its level, and per level the
+// time constants (seconds) of the direction and of the position / orbit size. Each step moves
+// the view 1 - e^(-dt/tau) of the way to its target, so the pieces of a frame add up to the frame.
+int s_cameraSmoothing = 0;
+const int   demoSmoothLevels = 4;
+const float demoSmoothTurn[demoSmoothLevels] = { 0.0f, 0.10f, 0.25f, 0.55f };
+const float demoSmoothMove[demoSmoothLevels] = { 0.0f, 0.18f, 0.45f, 1.00f };
+bool s_cameraRollMode = false;
+const float demoRollRate = 60.0f;               // degrees per second, A / D in the roll mode
+// The shipped free camera's speeds (FreeCamera.cpp registers the same variables).
+float* const g_camSlowSpeed   = Vars::getFloat("cam-slow", 0.1f);
+float* const g_camNormalSpeed = Vars::getFloat("cam-normal", 1.0f);
+float* const g_camFastSpeed   = Vars::getFloat("cam-fast", 10.0f);
+
+inline void normaliseVector(float v[3])
+{
+    const float length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (length > 1.0e-6f)
+    {
+        v[0] /= length;
+        v[1] /= length;
+        v[2] /= length;
+    }
+}
+
+inline float smoothFraction(float tau, float step)
+{
+    return tau > 0.0f ? 1.0f - std::exp(-step / tau) : 1.0f;
+}
+
 } // namespace
+
+int demoCameraSmoothing()
+{
+    return s_cameraSmoothing;
+}
+
+bool demoCameraRollMode()
+{
+    return s_cameraRollMode;
+}
+
+void setDemoCameraRollMode(bool on)
+{
+    s_cameraRollMode = on;
+}
+
+void setDemoCameraSmoothing(int level)
+{
+    s_cameraSmoothing = level < 0 ? 0 : (level >= demoSmoothLevels ? demoSmoothLevels - 1 : level);
+}
 
 // The four follow fields are left as allocated, as shipped.
 CameraUpdate::CameraUpdate()
@@ -103,6 +174,80 @@ DemoSpectatorCamera::DemoSpectatorCamera(DemoRecorder* recorder)
     m_visualTime      = 0.0f;
     for (int i = 0; i < 12; ++i)
         m_keyLatches[i] = false;
+    // [CHOSEN, not recovered] demo seeking's saved view
+    m_seekViewSaved         = false;
+    m_seekSavedHasTransform = false;
+    m_seekSavedPlayerId     = -1;
+    m_seekSavedMode         = Mode_FreeCamera;
+    m_seekSavedTransform    = m_transform;
+    m_cockpitEntered        = false;                 // [CHOSEN, not recovered]
+    m_firstPersonClock      = -1.0;                  // [CHOSEN, not recovered]
+    m_shownFirstPersonId    = -1;                    // [CHOSEN, not recovered]
+    // [CHOSEN, not recovered] the cinematic camera
+    m_smoothStep       = 0.0f;
+    m_smoothClock      = -1.0;
+    m_smoothMode       = -1;
+    for (int i = 0; i < 3; ++i)
+    {
+        m_freeTurn[i] = 0.0f;
+        m_freeMove[i] = 0.0f;
+    }
+    m_freeFast         = false;
+    m_smoothOrbitValid = false;
+    m_smoothOrbitYaw   = 0.0f;
+    m_smoothOrbitPitch = 0.0f;
+    m_smoothDistance   = 2.0f;
+    m_smoothHeight     = 0.0f;
+}
+
+// [CHOSEN, not recovered] OpenBF2 addition for demo seeking: see the header. The free camera is
+// read through the weak pointer, so saving never creates one.
+void DemoSpectatorCamera::saveViewForSeek()
+{
+    // The rewind destroys the vehicles: the one the shown player comes back in has had no enter
+    // message, and the first-person view sends it once the seek ends.
+    m_cockpitEntered   = false;
+    m_firstPersonClock = -1.0;
+    world::resetDemoListenerEnvironment();
+
+    // A rewind during a seek keeps the view saved before the first one.
+    if (m_seekViewSaved)
+        return;
+    m_seekViewSaved         = true;
+    m_seekSavedPlayerId     = m_currentPlayerId;
+    m_seekSavedMode         = m_mode;
+    m_seekSavedHasTransform = false;
+    if (world::IObject* const freeCamera = m_freeCamera.get())
+    {
+        m_seekSavedTransform    = freeCamera->getAbsoluteTransformation();
+        m_seekSavedHasTransform = true;
+    }
+}
+
+// The players come back with their ids as the rewound stream replays their creation, so by the
+// end of the seek the followed one can be found again; a player who left by then is not.
+void DemoSpectatorCamera::restoreViewAfterSeek()
+{
+    if (!m_seekViewSaved)
+        return;
+    m_seekViewSaved = false;
+    // [CHOSEN, not recovered] a seek is a cut for the cinematic camera
+    stopFreeCamera();
+    m_smoothOrbitValid = false;
+
+    // setMode(Mode_FreeCamera) hands m_transform to the free camera, so the saved view goes there.
+    if (m_seekSavedHasTransform)
+        m_transform = m_seekSavedTransform;
+    if (m_seekSavedMode != Mode_FreeCamera && m_seekSavedPlayerId >= 0
+        && world::playerManager->getPlayerFromId(m_seekSavedPlayerId))
+    {
+        m_currentPlayerId = m_seekSavedPlayerId;
+        setMode(static_cast<Mode>(m_seekSavedMode));
+    }
+    else
+    {
+        setMode(Mode_FreeCamera);
+    }
 }
 
 DemoSpectatorCamera::~DemoSpectatorCamera()
@@ -206,8 +351,10 @@ void DemoSpectatorCamera::handlePlayerInput(const io::PlayerInput& input, float 
             game->setSimulationRate(g_slomoRatios[i]);
     }
 
+    // [CHOSEN, not recovered] the free camera is driven here (driveFreeCamera), not by
+    // FreeCamera::handlePlayerInput as shipped.
     if (m_mode == Mode_FreeCamera && getFreeCamera())
-        getFreeCamera()->handlePlayerInput(0, input, deltaTime, 0);
+        driveFreeCamera(input, deltaTime);
     else
         handleFollowInput(input, deltaTime);
 }
@@ -220,14 +367,18 @@ bool DemoSpectatorCamera::nextCamera()
 
 bool DemoSpectatorCamera::nextPlayer()
 {
-    setMode(Mode_FollowPlayer);
+    leaveFirstPersonCockpit();                                // [CHOSEN] before the shown player changes
+    if (m_mode != Mode_FirstPerson)                           // [CHOSEN, not recovered] keep 1P
+        setMode(Mode_FollowPlayer);
     updateSpectateTarget(1);
     return true;
 }
 
 bool DemoSpectatorCamera::previousPlayer()
 {
-    setMode(Mode_FollowPlayer);
+    leaveFirstPersonCockpit();                                // [CHOSEN] before the shown player changes
+    if (m_mode != Mode_FirstPerson)                           // [CHOSEN, not recovered] keep 1P
+        setMode(Mode_FollowPlayer);
     updateSpectateTarget(-1);
     return true;
 }
@@ -286,7 +437,24 @@ void DemoSpectatorCamera::getPlaybackMatrixAndFOV(Mat4* out, float* fov, float i
 
     if (!m_playbackMode)
     {
-        if (!getFreeCamera() || m_mode != Mode_FreeCamera)
+        syncFirstPersonView();                                // [CHOSEN, not recovered]
+        // [CHOSEN, not recovered] the cinematic camera's wall-clock step (the exact time stands
+        // still while the demo is paused); a mode change is a cut.
+        const double now = g_system->getWallClockTime();
+        m_smoothStep = m_smoothClock >= 0.0 && now > m_smoothClock
+                     ? static_cast<float>(now - m_smoothClock) : 0.0f;
+        if (m_smoothStep > 0.1f)
+            m_smoothStep = 0.1f;
+        m_smoothClock = now;
+        if (m_mode != m_smoothMode)
+        {
+            m_smoothMode       = m_mode;
+            stopFreeCamera();
+            m_smoothOrbitValid = false;
+        }
+        if (m_mode == Mode_FirstPerson)                       // [CHOSEN, not recovered]
+            updateFirstPersonMatrix();
+        else if (!getFreeCamera() || m_mode != Mode_FreeCamera)
             updateLookAtMatrix();
         else
             m_transform = getFreeCamera()->getTransformation(m_visualTime);
@@ -371,6 +539,8 @@ world::FreeCamera* DemoSpectatorCamera::getFreeCamera()
 
 void DemoSpectatorCamera::setMode(Mode mode)
 {
+    if (m_mode == Mode_FirstPerson && mode != Mode_FirstPerson)   // [CHOSEN, not recovered]
+        leaveFirstPersonCockpit();
     m_mode = mode;
     if (mode == Mode_FreeCamera)
     {
@@ -393,7 +563,127 @@ void DemoSpectatorCamera::nextMode()
         if (getCurrentPlayer())
             return;
     }
+    // [CHOSEN, not recovered] OpenBF2 adds first person after the third-person follow.
+    else if (m_mode == Mode_FollowPlayer && getCurrentPlayer())
+    {
+        setMode(Mode_FirstPerson);
+        return;
+    }
     setMode(Mode_FreeCamera);
+}
+
+// [CHOSEN, not recovered] OpenBF2 addition: the view from the followed player's own camera, the
+// one that player saw; without one, the third-person follow view.
+void DemoSpectatorCamera::updateFirstPersonMatrix()
+{
+    world::IPlayer* const player = getCurrentPlayer();
+    world::ICameraObject* const camera = player ? player->getCamera() : 0;
+    if (!camera)
+    {
+        updateLookAtMatrix();
+        return;
+    }
+
+    // The cockpit: the game sends the vehicle camera its enter/exit messages when the shown player
+    // changes vehicles, and Camera now treats that player as local; a view that starts on a player
+    // already inside a vehicle sends the enter message itself. A dead player sits in his free
+    // camera, the death view, which is no vehicle.
+    if (!inCockpitVehicle(player))
+    {
+        m_cockpitEntered = false;
+    }
+    else if (!m_cockpitEntered)
+    {
+        if (world::IObject* const cameraObject =
+                static_cast<world::IObject*>(camera->queryInterface(world::IID_IObject)))
+            cameraObject->handleMessage(static_cast<world::TemplateMessage>(2), player, false);
+        m_cockpitEntered = true;
+        // Then the camera's current view is applied again, as PlayerControlObject::setActiveCamera
+        // does after an enter (updateCameraView): the enter message takes the vehicle's cockpit
+        // geometry, the view the camera's own when it has one, and the game shows the latter; a
+        // player in an outside view (nose, chase, fly-by) gets the exterior back, and the HUD of
+        // the view.
+        camera->updateCameraView(true);
+    }
+
+    // The chase views (the player's third person) smooth toward the vehicle over the time they are
+    // given, so the view is asked with the real time since the last one; the view is asked several
+    // times a frame, and the pieces add up to the frame time. Capped for pauses and seeks.
+    const double now = g_system->getExactTime();
+    float elapsed = 0.0f;
+    if (m_firstPersonClock >= 0.0 && now > m_firstPersonClock)
+        elapsed = static_cast<float>(now - m_firstPersonClock);
+    if (elapsed > 0.1f)
+        elapsed = 0.1f;
+    // A paused demo (simulation rate 0) holds these views where they are, as it holds the world.
+    if (g_system->getSimulationRate() == 0)
+        elapsed = 0.0f;
+    m_firstPersonClock = now;
+    m_transform = camera->getTransformation(elapsed);
+}
+
+// [CHOSEN, not recovered] Sends the shown player's vehicle camera its exit message (3), which puts
+// the vehicle back to its exterior geometry; called while that player is still the one shown in
+// first person, which Camera's checks require.
+void DemoSpectatorCamera::leaveFirstPersonCockpit()
+{
+    world::resetDemoListenerEnvironment();
+    if (!m_cockpitEntered)
+        return;
+    m_cockpitEntered = false;
+    world::IPlayer* const player = getCurrentPlayer();
+    world::ICameraObject* const camera = player ? player->getCamera() : 0;
+    if (!camera || !inCockpitVehicle(player))
+        return;
+    if (world::IObject* const cameraObject =
+            static_cast<world::IObject*>(camera->queryInterface(world::IID_IObject)))
+        cameraObject->handleMessage(static_cast<world::TemplateMessage>(3), player, false);
+}
+
+int DemoSpectatorCamera::getFirstPersonPlayerId()
+{
+    return m_mode == Mode_FirstPerson && getCurrentPlayer() ? m_currentPlayerId : -1;
+}
+
+// [CHOSEN, not recovered] When the player shown in first person changes - entering or leaving the
+// first-person view, or another player - the soldier who leaves it and the one who takes it get
+// their model at once (Soldier::refreshDemoView), and the renderer its view player: the ticks that
+// do this as the demo plays do not run while it is paused. Called every drawn frame.
+void DemoSpectatorCamera::syncFirstPersonView()
+{
+    const int shown = getFirstPersonPlayerId();
+    if (shown == m_shownFirstPersonId)
+        return;
+    const int previous = m_shownFirstPersonId;
+    m_shownFirstPersonId = shown;
+    world::playerManager->setDemoViewPlayerId(shown);
+
+    const int ids[2] = { previous, shown };
+    for (int i = 0; i < 2; ++i)
+    {
+        world::IPlayer* const player = ids[i] >= 0 ? world::playerManager->getPlayerFromId(ids[i]) : 0;
+        world::IObject* const soldier = player ? player->getDefaultVehicle() : 0;
+        if (soldier && soldier->getTemplate()
+            && soldier->getTemplate()->getClassID() == world::CID_SoldierTemplate)
+            static_cast<world::Soldier*>(soldier)->refreshDemoView();
+    }
+
+    // The player now shown: the weapon in his hands (on foot or in a seat) takes its first-person
+    // zoom, and a seat its listener environment, as the next tick would.
+    world::IPlayer* const player = shown >= 0 ? world::playerManager->getPlayerFromId(shown) : 0;
+    world::IObject* const seat = player ? player->getVehicle() : 0;
+    if (!seat || !player->getIsAlive())
+        return;
+    if (world::IPlayerControlObject* const pco = static_cast<world::IPlayerControlObject*>(
+            seat->queryInterface(world::IID_IPlayerControlObject)))
+    {
+        world::IObject* const weapon = pco->getActiveWeapon(0);
+        if (weapon && weapon->getTemplate()
+            && weapon->getTemplate()->getClassID() == world::CID_GenericFireArmTemplate)
+            static_cast<world::GenericFireArm*>(weapon)->refreshZoomForDemoView();
+    }
+    if (inCockpitVehicle(player))
+        world::applyDemoListenerEnvironment(seat);
 }
 
 // [PLATFORM] BF2.exe multiplies the same factors in another order; the ELF's order is kept.
@@ -449,12 +739,38 @@ void DemoSpectatorCamera::updateLookAtMatrix()
 
     world::IObject* const root = world::getRootParent(vehicle);
     float distance = root->getVisualBoundingRadius();
-    const float yaw   = ::fmodf(m_yaw, 360.0f);
-    const float pitch = ::fmodf(m_pitch, 360.0f);
+
+    // [CHOSEN, not recovered] The cinematic camera eases the orbit the controls set (angles,
+    // distance, height); the followed vehicle itself is followed as it moves.
+    const int level = s_cameraSmoothing;
+    if (level == 0 || !m_smoothOrbitValid)
+    {
+        m_smoothOrbitYaw   = m_yaw;
+        m_smoothOrbitPitch = m_pitch;
+        m_smoothDistance   = m_followDistance;
+        m_smoothHeight     = m_followHeight;
+        m_smoothOrbitValid = true;
+    }
+    else
+    {
+        const float turn = smoothFraction(demoSmoothTurn[level], m_smoothStep);
+        const float move = smoothFraction(demoSmoothMove[level], m_smoothStep);
+        m_smoothOrbitYaw   += (m_yaw - m_smoothOrbitYaw) * turn;
+        m_smoothOrbitPitch += (m_pitch - m_smoothOrbitPitch) * turn;
+        m_smoothHeight     += (m_followHeight - m_smoothHeight) * move;
+        // The distance eases by ratio, as the mouse wheel changes it.
+        if (m_smoothDistance > 0.0f && m_followDistance > 0.0f)
+            m_smoothDistance *= std::pow(m_followDistance / m_smoothDistance, move);
+        else
+            m_smoothDistance = m_followDistance;
+    }
+
+    const float yaw   = ::fmodf(m_smoothOrbitYaw, 360.0f);
+    const float pitch = ::fmodf(m_smoothOrbitPitch, 360.0f);
     const Vec3& position = root->getAbsolutePosition();
-    const Vec3 target = { position.x, position.y + m_followHeight, position.z };
+    const Vec3 target = { position.x, position.y + m_smoothHeight, position.z };
     if (*g_useOffset != 0)
-        distance = m_followDistance;
+        distance = m_smoothDistance;
     const Vec3 offset = { distance, 0.0f, 0.0f };
 
     Mat4 rotation = Mat4::getIdentity();
@@ -471,6 +787,144 @@ void DemoSpectatorCamera::updateLookAtMatrix()
             + rotation.m[14] + target.z
     };
     calcLookAtMatrix(m_transform, eye, target, up);
+}
+
+// [CHOSEN, not recovered] The demo's free camera, driven here (see the header). The moves are
+// FreeCamera::handlePlayerInputDefault's: the mouse turns it about its own up and right axes at
+// lookX/lookY * 100 degrees per second, W/S fly along its forward row and A/D along its right row
+// at the speed (cam-slow with Shift, cam-fast after the sprint key until W is let go, cam-normal)
+// times 20 metres per second, the prone and crouch keys move it straight up and down, and the
+// ground holds it 0.2 m above the terrain. In the normal mode the right row is levelled every
+// step, as shipped (no roll; over the top it goes upside down); in the roll mode A and D roll it
+// at demoRollRate degrees per second and nothing levels it. The cinematic camera eases the turn
+// rates and the speeds, never the place or the direction, so a fast turn of any size stays exact.
+void DemoSpectatorCamera::driveFreeCamera(const io::PlayerInput& input, float deltaTime)
+{
+    world::FreeCamera* const freeCamera = getFreeCamera();
+    if (!freeCamera || deltaTime <= 0.0f)
+        return;
+    const bool rollMode = s_cameraRollMode;
+    const float lookX   = mappedInput(input, io::PIMouseLookX);
+    const float lookY   = mappedInput(input, io::PIMouseLookY);
+    const float side    = mappedInput(input, io::PIYaw);
+    const float forward = mappedInput(input, io::PIThrottle);
+    const bool  up      = mappedInput(input, io::PILie) > 0.5f;
+    const bool  down    = mappedInput(input, io::PICrouch) > 0.5f;
+
+    float speed = *g_camNormalSpeed;
+    if (mappedInput(input, io::PISprint) > 0.5f)
+    {
+        speed = *g_camSlowSpeed;
+        m_freeFast = false;
+    }
+    else if (mappedInput(input, io::PIAltSprint) > 0.5f || (m_freeFast && forward > 0.0f))
+    {
+        speed = *g_camFastSpeed;
+        m_freeFast = true;
+    }
+    else
+    {
+        m_freeFast = false;
+    }
+    const float metres = speed * 20.0f;
+
+    // What the controls ask, then eased toward it.
+    const float turn[3] = { lookX * 100.0f, lookY * 100.0f, rollMode ? -side * demoRollRate : 0.0f };
+    const float move[3] = { rollMode ? 0.0f : side * metres, forward * metres,
+                            (up ? metres : 0.0f) - (down ? metres : 0.0f) };
+    const int level = s_cameraSmoothing;
+    const float turnFraction = smoothFraction(demoSmoothTurn[level], deltaTime);
+    const float moveFraction = smoothFraction(demoSmoothMove[level], deltaTime);
+    for (int i = 0; i < 3; ++i)
+    {
+        m_freeTurn[i] += (turn[i] - m_freeTurn[i]) * turnFraction;
+        m_freeMove[i] += (move[i] - m_freeMove[i]) * moveFraction;
+    }
+
+    Mat4 t = freeCamera->getAbsoluteTransformation();
+    Vec3 position = { t.m[12], t.m[13], t.m[14] };
+
+    // Move first, along the axes as they were, as shipped.
+    const float right = m_freeMove[0] * deltaTime;
+    const float ahead = m_freeMove[1] * deltaTime;
+    position.x += t.m[0] * right + t.m[8] * ahead;
+    position.y += t.m[1] * right + t.m[9] * ahead + m_freeMove[2] * deltaTime;
+    position.z += t.m[2] * right + t.m[10] * ahead;
+
+    // Turn: yaw about its up row, pitch about its right row, roll about its forward row.
+    const int axes[3] = { 4, 0, 8 };
+    for (int i = 0; i < 3; ++i)
+    {
+        const float degrees = m_freeTurn[i] * deltaTime;
+        if (std::fabs(degrees) <= 1.192092896e-07f)
+            continue;
+        Mat4 rotation = Mat4::getIdentity();
+        const Vec3 axis = { t.m[axes[i]], t.m[axes[i] + 1], t.m[axes[i] + 2] };
+        setRotateAboutLine(rotation, degrees, axis);
+        const Mat4 was = t;
+        t.rotMult(was, rotation);
+    }
+
+    // Re-orthonormalise from the forward row: in the normal mode the right row is levelled (as
+    // shipped; one standing on end, after the roll mode, is rebuilt from the forward row).
+    float f[3] = { t.m[8], t.m[9], t.m[10] };
+    normaliseVector(f);
+    float r[3] = { t.m[0], t.m[1], t.m[2] };
+    if (!rollMode)
+    {
+        r[1] = 0.0f;
+        if (r[0] * r[0] + r[2] * r[2] < 1.0e-6f)
+        {
+            r[0] = f[2];
+            r[2] = -f[0];
+        }
+    }
+    else
+    {
+        const float along = r[0] * f[0] + r[1] * f[1] + r[2] * f[2];
+        for (int i = 0; i < 3; ++i)
+            r[i] -= f[i] * along;
+    }
+    normaliseVector(r);
+    // up = forward x right, then forward = right x up: the shipped element order.
+    float u[3] = { f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0] };
+    normaliseVector(u);
+    if (!rollMode)
+    {
+        f[0] = r[1] * u[2] - r[2] * u[1];
+        f[1] = r[2] * u[0] - r[0] * u[2];
+        f[2] = r[0] * u[1] - r[1] * u[0];
+        normaliseVector(f);
+    }
+    for (int i = 0; i < 3; ++i)
+    {
+        t.m[i]     = r[i];
+        t.m[4 + i] = u[i];
+        t.m[8 + i] = f[i];
+    }
+
+    // The ground clamp.
+    if (world::heightmapCluster)
+    {
+        const float ground = reinterpret_cast<world::IHeightmapCluster*>(world::heightmapCluster)
+                                 ->getHeightInWorldCoords(position.x, position.z) + 0.2f;
+        if (ground > position.y)
+            position.y = ground;
+    }
+    t.m[12] = position.x;
+    t.m[13] = position.y;
+    t.m[14] = position.z;
+    freeCamera->setAbsoluteTransformation(t);
+}
+
+// [CHOSEN, not recovered] A cut for the driven free camera: no turn or speed carries over.
+void DemoSpectatorCamera::stopFreeCamera()
+{
+    for (int i = 0; i < 3; ++i)
+    {
+        m_freeTurn[i] = 0.0f;
+        m_freeMove[i] = 0.0f;
+    }
 }
 
 void DemoSpectatorCamera::calcCameraFromUpdates(float)

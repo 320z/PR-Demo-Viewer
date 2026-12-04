@@ -169,6 +169,10 @@ public:
     // PE +0x1B8 / +0x1BC.
     void setDirectionalScale(float value);
     float getDirectionalScale() const;
+    // ELF 0x8210EC0 / 0x8210F10: impl +0x18C set (then refreshDerivedState) / +0x190 get - the
+    // sprite's lighting share; the renderer's -1 default means the LightManager's effect default.
+    void setLightAffectionFactor(float value);
+    float getLightAffectionFactor() const;
 
 protected:
     /* +0x44 */ int _dword44;                         // [UNRESOLVED] - no recovered body writes it

@@ -57,7 +57,7 @@ void objTemplSaveInSeparateFileSet(bool v)
 BF2_CONSOLE_PROPERTY_FN(saveInSeparateFile, bool, objectTemplateManager->getActiveObjectTemplate() != 0, (objectTemplateManager->getActiveObjectTemplate()->getFlags() & 1) != 0, objTemplSaveInSeparateFileSet, kObjectManagerConsoleTag)
 
 // Boolean properties update the active template's flags; an unused retail scratch store is omitted.
-// castsDynamicShadow is held under RW-261. Retail duplicates active-template queries; this helper uses one.
+// Retail duplicates active-template queries; this helper uses one.
 // The create command's current category differs from retail (2,0); this block uses (2,11).
 namespace {
 template <unsigned int Bit>
@@ -99,6 +99,10 @@ BF2_CONSOLE_PROPERTY_FN(isNotSaveable, bool, objectTemplateManager->getActiveObj
 BF2_CONSOLE_PROPERTY_FN(templateHasBeenUsed, bool, objectTemplateManager->getActiveObjectTemplate() != 0, objTemplFlagGet<0x20>(), objTemplFlagSet<0x20>, kObjectManagerConsoleTag)
 BF2_CONSOLE_PROPERTY_FN(createdInEditor, bool, objectTemplateManager->getActiveObjectTemplate() != 0, objTemplFlagGet<0x80>(), objTemplFlagSet<0x80>, kObjectManagerConsoleTag)
 BF2_CONSOLE_PROPERTY_FN(isDestructable, bool, objectTemplateManager->getActiveObjectTemplate() != 0, objTemplFlagGet<0x200>(), objTemplFlagSet<0x200>, kObjectManagerConsoleTag)
+// Template bit 0x800: the dynamic-shadow casters (XpLightManager's caster test, BundledMesh,
+// the terrain's shadow-range gather). Registered before the LightSource row of the same name, so
+// light templates take this one too, as shipped.
+BF2_CONSOLE_PROPERTY_FN(castsDynamicShadow, bool, objectTemplateManager->getActiveObjectTemplate() != 0, objTemplFlagGet<0x800>(), objTemplFlagSet<0x800>, kObjectManagerConsoleTag)
 BF2_CONSOLE_PROPERTY_FN(hasRelativeOffset, bool, objectTemplateManager->getActiveObjectTemplate() != 0, objTemplFlagGet<0x1000>(), objTemplFlagSet<0x1000>, kObjectManagerConsoleTag)
 
 // Preserves the preCacheObject command's no-op behavior: setter ignores its argument

@@ -213,8 +213,9 @@ world::IPlayer* skinnedMeshLightOwner()
 {
     if (!::dice::hfe::playerManager)
         return 0;
+    // [CHOSEN, not recovered] getViewPlayer: retail's local player, or the demo's shown one.
     return reinterpret_cast<world::PlayerManager*>(::dice::hfe::playerManager)
-        ->getLocalHumanPlayer();                                            // +0x30
+        ->getViewPlayer();
 }
 
 // Debug switch with no normal writer. A debugger can enable the diagnostic branch.

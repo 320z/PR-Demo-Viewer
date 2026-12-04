@@ -104,7 +104,13 @@ public:
     void draw(TerrainCullerNode**& it);                              // 0x1018BE20  the Hi_/Low_Terrain pass-0 draw (accumulation target)
     void drawFinal(TerrainCullerNode**& it);                         // 0x1018C910  the diffuse detail passes (LOD 0 per layer, then the lower LODs)
     void drawShadow();                                               // 0x1018DD00  pass 7: this patch's gathered shadow ranges
-    bool gatherShadowRanges(void** lockedIndices, int* cursor);     // 0x1018BAE0  per shadow record -> sub_1018AC00 [UNREAD, stops]
+    bool gatherShadowRanges(void** lockedIndices, int* cursor);     // 0x1018BAE0  per shadow record -> sub_1018AC00
+    // sub_1018AC00 (3.8 KB; the 1.50 repack RendDX9's 0x1018ADE0) - one shadow record against this
+    // patch: its light frustum's xz box, then per LOD the visible nodes of this patch inside it, as
+    // index triangles appended to the locked dynamic buffer and one range record in `ranges`
+    // (Terrain +0x36C). [INFERRED] name.
+    void gatherShadowRecordRanges(unsigned short* indices, int* cursor, const unsigned char* record,
+                                  vc71::vector_layout* ranges, float farScale, unsigned char* any);
     void drawWater(TerrainCullerNode**& it, vc71::vector_layout* list,
                    void* materialParameters, void* objectParameters); // 0x1018D800  the Ra water submit - see the body
 

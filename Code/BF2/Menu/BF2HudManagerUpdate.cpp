@@ -18,6 +18,10 @@
 #include "HudQuestionManager.h"
 #include "../IO/Input/FalconDevice.h"
 #include "../Game/IGameLogic.h"
+#include "../Game/IGame.h"          // [CHOSEN, not recovered] the demo map
+#include "../Game/IGameClient.h"
+#include "../Core/Ids.h"
+#include <cmath>                    // [CHOSEN, not recovered] the spectator map heading
 #include "../Game/Objects/IPlayer.h"
 #include "../Game/Objects/ICameraObject.h"
 #include "../Game/Objects/IObject.h"
@@ -91,12 +95,66 @@ std::string requestInUseMessage(int type)
 }
 } // namespace
 
+world::IPlayer* hudViewPlayer()
+{
+    if (world::IPlayer* const local = world::playerManager->getLocalHumanPlayer())
+        return local;
+    if (!game || !game->isPlayingDemo())
+        return 0;
+    IGameClient* const client = static_cast<IGameClient*>(game->queryInterface(IID_IGameClient));
+    const int id = client ? client->getDemoFirstPersonPlayerId() : -1;
+    return id >= 0 ? world::playerManager->getPlayerFromId(id) : 0;
+}
+
 bool BF2HudManager::update(float delta, world::IPlayer* player, Vec3 direction)
 {
     if (menuLogic) return false;
     if (!m_field15c) {
         if (io::g_falconMouseMode != -1) io::g_falconMouseMode = 0;
     } else if (io::g_falconMouseMode != 2) io::g_falconMouseMode = 1;
+
+    // [CHOSEN, not recovered] A playing demo has no local player, so the branch below - which
+    // also runs the spawn screen for a dead player - never places or updates the map, and the map
+    // node stays at its constructed position, off screen. During a demo the map is drawn for the
+    // player the demo camera follows (Bf2MenuMapNode's mapViewPlayer); only the map is driven here.
+    // [CHOSEN, not recovered] During a demo the weapon and vehicle HUD follow hudViewPlayer, the
+    // player shown in first person; with none they hide themselves, as they do with no local player.
+    if (!player && game && game->isPlayingDemo() && ref2System) {
+        if (hudAmmo) {
+            hudAmmo->update(delta);
+            if (hudViewPlayer())                          // a shown player who is not local
+                hudAmmo->hideUnrecordedForDemo();
+        }
+        if (hudVehicleInformation) hudVehicleInformation->update(delta);
+    }
+    if (!player && hudMap && game && game->isPlayingDemo()) {
+        IGameClient* const client = static_cast<IGameClient*>(game->queryInterface(IID_IGameClient));
+        // The rig keeps the last followed id in the free camera; the mode says who is followed.
+        const int followedId =
+            client && !client->getIsDemoFreeFlying() ? client->getCurrentDemoPlayerId() : -1;
+        if (world::IPlayer* const followed =
+                followedId >= 0 ? world::playerManager->getPlayerFromId(followedId) : 0) {
+            if (followed->getVehicle()) {
+                updateMapPosition(followed, direction);
+                hudMap->update(delta);
+            }
+        } else if (followedId < 0 && client) {
+            // The free camera (spectator map): updateMapPosition's live arm, fed by the demo
+            // camera's transform instead of a player's camera.
+            Mat4 view;
+            if (client->getDemoViewTransform(&view)) {
+                const float worldZ = static_cast<float>(settings->intGet(std::string("GLSWorldSizeZ"), 0));
+                const float worldX = static_cast<float>(settings->intGet(std::string("GLSWorldSizeX"), 0));
+                if (worldX > 0.0f && worldZ > 0.0f) {
+                    Vec2 position;
+                    position.x = (worldX * 0.5f + view.m[12]) * (1.0f / worldX);
+                    position.y = (worldZ * 0.5f + view.m[14]) * (-1.0f / worldZ);
+                    hudMap->setPlayerPosition(position, std::atan2(direction.x, direction.z));
+                    hudMap->update(delta);
+                }
+            }
+        }
+    }
 
     if (gameLogic && gameLogic->getGameStatus() != 3 && player && player->getVehicle()) {
         if (!player->getIsAlive() && hudMap) {

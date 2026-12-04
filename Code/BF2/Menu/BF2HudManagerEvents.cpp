@@ -419,7 +419,11 @@ void BF2HudManager::applyModeTransition()
         break;
     case 30:
     case 31:
-        enablePointer(m_field164, getMode());
+        // [CHOSEN, not recovered] Retail draws both demo roses with the "empty" pointer texture
+        // (GeneralHudSettings.con: setMouseTextureEmpty) - the rose is chosen by direction. The
+        // demo controls rose (31) also drives the progress bar, so it shows the visible "full"
+        // pointer (setMouseTextureFull) instead.
+        enablePointer(getMode() == 31 ? m_field168 : m_field164, getMode());
         break;
     case 12: case 19: case 26: case 27: case 28: case 29:
         enablePointer(m_field168, getMode());

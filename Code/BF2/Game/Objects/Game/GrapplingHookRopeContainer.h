@@ -15,6 +15,7 @@ class GrapplingHookContainerCreateEvent;
 class GrapplingHookContainerUpdateEvent;
 class GrapplingHookContainerDetachEvent;
 class ServerConnection;
+struct DemoCheckpointObjectAccess;   // [CHOSEN, not recovered] demo checkpoints read the join fields
 
 namespace world {
 
@@ -36,6 +37,11 @@ public:
     };
 
     void initialize(Soldier*, GrapplingHookRope*, unsigned int);
+    // [CHOSEN, not recovered] Called by ~GrapplingHookRope: every live container still pointing at
+    // that rope drops it (and its link), so none reads a freed rope. See the .cpp.
+    static void forgetRope(GrapplingHookRope* rope);
+    // [CHOSEN, not recovered] Called by ~Soldier, for the same reason: drops a freed climber.
+    static void forgetSoldier(Soldier* soldier);
     void setCurrentState(unsigned int segmentIndex, float t);
     void setState(AnimationState);
     IObject* getCamera();
@@ -75,6 +81,7 @@ private:
     // clientSendDatabase's active-container association reads m_rope, m_segmentIndex and
     // m_entryAngle (ELF 0x808A778..0x808A7F3 / PE 0x54C7E0 reads +0x414/+0x420/+0x424).
     friend class ::dice::hfe::ServerConnection;
+    friend struct ::dice::hfe::DemoCheckpointObjectAccess;   // [CHOSEN] the same fields, for checkpoints
 
     /* ELF +0x3BC */ int m_refCount;
     /* ELF +0x3C0 */ float _float3C0;                   // ctor 0.029999999 [UNRESOLVED]

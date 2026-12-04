@@ -148,6 +148,8 @@ for /r "%ROOT%" %%F in (*.cpp) do (
             if /i "%%~fF"=="%ROOT%\Menu\HudScoreboard.cpp" set "ENGINE_OBJECT=0"
             if /i "%%~fF"=="%ROOT%\Menu\Bf2MenuMapNode.cpp" set "ENGINE_OBJECT=0"
             if /i "%%~fF"=="%ROOT%\Menu\Bf2HudBuilder.cpp" set "ENGINE_OBJECT=0"
+            if /i "%%~fF"=="%ROOT%\Menu\DemoViewerHud.cpp" set "ENGINE_OBJECT=0"
+            if /i "%%~fF"=="%ROOT%\Menu\DemoViewerHudFiles.cpp" set "ENGINE_OBJECT=0"
             if /i "%%~fF"=="%ROOT%\Menu\Bf2SplitNode.cpp" set "ENGINE_OBJECT=0"
             if /i "%%~fF"=="%ROOT%\Menu\HudLoadingScreen.cpp" set "ENGINE_OBJECT=0"
             if /i "%%~fF"=="%ROOT%\Menu\HudRadio.cpp" set "ENGINE_OBJECT=0"

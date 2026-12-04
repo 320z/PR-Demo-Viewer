@@ -322,7 +322,17 @@ void Demo::updateTicks(float* timeStep, int* tickCount, int* playbackTicks, floa
         *timeStep  = 0.033333335f;                          // bit-exact 0x3D088889
     }
     int t = *tickCount;                                     // in-out from the engine
-    if (t > engineCalc->maxTicksPerFrame)                   // the engine calc's +0x04
+    if (demoRecorder->isSeeking())
+    {
+        // [CHOSEN, not recovered] A demo seek needs GameClient::update on every frame, which
+        // picks its own batch: at least one tick, and no clamp.
+        if (t < 1)
+        {
+            *tickCount = 1;
+            t = 1;
+        }
+    }
+    else if (t > engineCalc->maxTicksPerFrame)              // the engine calc's +0x04
     {
         *tickCount = 1;                                     // clamp to ONE, not to max
         t = 1;
@@ -333,6 +343,12 @@ void Demo::updateTicks(float* timeStep, int* tickCount, int* playbackTicks, floa
         *playbackTicks = ownTicks;
         *playbackStep  = tickCalculator->tickLength;
     }
+}
+
+// [CHOSEN, not recovered] OpenBF2 addition for demo seeking.
+bool Demo::isSeeking() const
+{
+    return demoRecorder && demoRecorder->isSeeking();
 }
 
 void Demo::handlePlayerInput(int simulationRate)

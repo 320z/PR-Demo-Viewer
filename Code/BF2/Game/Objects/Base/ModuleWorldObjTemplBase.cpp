@@ -227,6 +227,38 @@ struct BaseTemplateConsoleAccess
     {
         bundle()->setRotation(value, index);
     }
+
+    // The animated-UV block (+228..+288) SimpleObject::updateAnimatedUV reads - plain fields, as
+    // the generated executors in the ELF static initialiser 0x8663D10 store them (no setter
+    // methods exist for them in either binary).
+    static bool getAnimatedUVTranslation() { return simpleObject()->m_animatedUVTranslation; }
+    static void setAnimatedUVTranslation(bool v) { simpleObject()->m_animatedUVTranslation = v; }
+    static const Math::Vec2& getAnimatedUVTranslationSpeed() { return simpleObject()->m_animatedUVTranslationSpeed; }
+    static void setAnimatedUVTranslationSpeed(const Math::Vec2& v) { simpleObject()->m_animatedUVTranslationSpeed = v; }
+    static const Math::Vec2& getAnimatedUVTranslationMax() { return simpleObject()->m_animatedUVTranslationMax; }
+    static void setAnimatedUVTranslationMax(const Math::Vec2& v) { simpleObject()->m_animatedUVTranslationMax = v; }
+    static const Math::Vec2& getAnimatedUVTranslationSize() { return simpleObject()->m_animatedUVTranslationSize; }
+    static void setAnimatedUVTranslationSize(const Math::Vec2& v) { simpleObject()->m_animatedUVTranslationSize = v; }
+    static int  getAnimatedUVTranslationIndex() { return simpleObject()->m_animatedUVTranslationIndex; }
+    static void setAnimatedUVTranslationIndex(int v) { simpleObject()->m_animatedUVTranslationIndex = v; }
+    static bool getAnimatedUVTranslationReverse() { return simpleObject()->m_animatedUVTranslationReverse; }
+    static void setAnimatedUVTranslationReverse(bool v) { simpleObject()->m_animatedUVTranslationReverse = v; }
+    static bool getAnimatedUVRotation() { return simpleObject()->m_animatedUVRotation; }
+    static void setAnimatedUVRotation(bool v) { simpleObject()->m_animatedUVRotation = v; }
+    static const Math::Vec2& getAnimatedUVRotationScale() { return simpleObject()->m_animatedUVRotationScale; }
+    static void setAnimatedUVRotationScale(const Math::Vec2& v) { simpleObject()->m_animatedUVRotationScale = v; }
+    static int  getAnimatedUVRotationIndex() { return simpleObject()->m_animatedUVRotationIndex; }
+    static void setAnimatedUVRotationIndex(int v) { simpleObject()->m_animatedUVRotationIndex = v; }
+    static float getAnimatedUVRotationRadius() { return simpleObject()->m_animatedUVRotationRadius; }
+    static void setAnimatedUVRotationRadius(float v) { simpleObject()->m_animatedUVRotationRadius = v; }
+    static bool getAnimatedUVRotationReverse() { return simpleObject()->m_animatedUVRotationReverse; }
+    static void setAnimatedUVRotationReverse(bool v) { simpleObject()->m_animatedUVRotationReverse = v; }
+    static bool getRotateAsAnimatedUV() { return simpleObject()->m_rotateAsAnimatedUV; }
+    static void setRotateAsAnimatedUV(bool v) { simpleObject()->m_rotateAsAnimatedUV = v; }
+    static const std::string& getRotateAsAnimatedUVObject() { return simpleObject()->m_rotateAsAnimatedUVObject; }
+    static void setRotateAsAnimatedUVObject(const std::string& v) { simpleObject()->m_rotateAsAnimatedUVObject = v; }
+    static bool getRotateAsAnimatedUVReverse() { return simpleObject()->m_rotateAsAnimatedUVReverse; }
+    static void setRotateAsAnimatedUVReverse(bool v) { simpleObject()->m_rotateAsAnimatedUVReverse = v; }
 };
 
 namespace {
@@ -596,6 +628,35 @@ BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setCollisionMesh, objTemplCollisionMeshSet, g
 BF2_CONSOLE_PROPERTY_FN(aiTemplate, std::string, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
                         BaseTemplateConsoleAccess::getAiTemplate(),
                         BaseTemplateConsoleAccess::setAiTemplate, kObjTemplBaseConsoleTag)
+
+// The animated-UV properties (ELF static initialiser 0x8663D10; SimpleObjectTemplate::makeScript
+// 0x81F0820 writes them back). Unregistered, every tank track and wheel kept a still texture:
+// SimpleObject builds its AnimatedUV state and drives the mesh's UV matrices (which BundledMesh
+// draws through the Ra "UserData" block) only when one of the three switches is set.
+#define BF2_OT_UV_PROPERTY(name, type, get, set)                                                \
+    BF2_CONSOLE_PROPERTY_FN(name, type, getActiveTemplate(CID_SimpleObjectTemplate) != 0,      \
+                            BaseTemplateConsoleAccess::get(), BaseTemplateConsoleAccess::set,   \
+                            kObjTemplBaseConsoleTag)
+BF2_OT_UV_PROPERTY(animatedUVTranslation,        bool,        getAnimatedUVTranslation,        setAnimatedUVTranslation)
+BF2_OT_UV_PROPERTY(animatedUVTranslationSpeed,   Vec2,        getAnimatedUVTranslationSpeed,   setAnimatedUVTranslationSpeed)
+BF2_OT_UV_PROPERTY(animatedUVTranslationMax,     Vec2,        getAnimatedUVTranslationMax,     setAnimatedUVTranslationMax)
+BF2_OT_UV_PROPERTY(animatedUVTranslationSize,    Vec2,        getAnimatedUVTranslationSize,    setAnimatedUVTranslationSize)
+BF2_OT_UV_PROPERTY(animatedUVTranslationIndex,   int,         getAnimatedUVTranslationIndex,   setAnimatedUVTranslationIndex)
+BF2_OT_UV_PROPERTY(animatedUVTranslationReverse, bool,        getAnimatedUVTranslationReverse, setAnimatedUVTranslationReverse)
+BF2_OT_UV_PROPERTY(animatedUVRotation,           bool,        getAnimatedUVRotation,           setAnimatedUVRotation)
+BF2_OT_UV_PROPERTY(animatedUVRotationScale,      Vec2,        getAnimatedUVRotationScale,      setAnimatedUVRotationScale)
+BF2_OT_UV_PROPERTY(animatedUVRotationIndex,      int,         getAnimatedUVRotationIndex,      setAnimatedUVRotationIndex)
+BF2_OT_UV_PROPERTY(animatedUVRotationRadius,     float,       getAnimatedUVRotationRadius,     setAnimatedUVRotationRadius)
+BF2_OT_UV_PROPERTY(animatedUVRotationReverse,    bool,        getAnimatedUVRotationReverse,    setAnimatedUVRotationReverse)
+BF2_OT_UV_PROPERTY(rotateAsAnimatedUV,           bool,        getRotateAsAnimatedUV,           setRotateAsAnimatedUV)
+BF2_OT_UV_PROPERTY(rotateAsAnimatedUVObject,     std::string, getRotateAsAnimatedUVObject,     setRotateAsAnimatedUVObject)
+BF2_OT_UV_PROPERTY(rotateAsAnimatedUVReverse,    bool,        getRotateAsAnimatedUVReverse,    setRotateAsAnimatedUVReverse)
+#undef BF2_OT_UV_PROPERTY
+
+// isOvergrowth - ELF ConsoleClass113 (executor 0x86794A0, gate CID_SimpleObjectTemplate): the
+// template's virtual +0xB4 set / +0xB8 get, which ObjectTemplate implements as empty bodies in
+// both binaries (0x8117680 / 0x8117690) - the row exists, it changes nothing.
+BF2_CONSOLE_PROPERTY(isOvergrowth, bool, activeSimple(), setIsOvergrowth, getIsOvergrowth, kObjTemplBaseConsoleTag)
 
 // Collision and geometry part properties select child mesh parts.
 // ParticleTemplate registers separate bindings for the same names in the FX module.

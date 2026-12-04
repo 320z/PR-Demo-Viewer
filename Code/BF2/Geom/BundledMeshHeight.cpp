@@ -82,8 +82,9 @@ public:
                 static_cast<world::IObject*>(staticMeshRootParent(object));
             if (root)
             {
+                // [CHOSEN, not recovered] getViewPlayer: the local player, or the demo's shown one.
                 world::IPlayer* const player =
-                    reinterpret_cast<world::PlayerManager*>(playerManager)->getLocalHumanPlayer();
+                    reinterpret_cast<world::PlayerManager*>(playerManager)->getViewPlayer();
                 if (player && player->hasFirstPersonView() && player->getVehicle() == root)
                     return false;
             }

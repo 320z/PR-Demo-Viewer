@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <vector>
 
 #include "../../Core/Ids.h"     // IID_IBase, world::IID_IPlayerManager
 #include "../../Core/StringUtil.h"          // class-name prefix comparison
@@ -42,6 +43,7 @@ PlayerManager::PlayerManager()
     , m_inactivePlayers()
     , m_localHumanPlayer(0)
     , m_unknown4C(0)
+    , m_demoViewPlayerId(-1)                 // [CHOSEN, not recovered]
 {
     // PlayerManager owns the shared explosion-effect manager for its entire lifetime.
     explosionEffectManager = new CPersistentExplosionEffectManager();   // ds:0x8AB08E0
@@ -303,75 +305,72 @@ const std::list<IPlayer*>& PlayerManager::sortByRank(std::list<IPlayer*> players
     return m_playersByRank;
 }
 
+namespace {
+// One player's sort key, read once.
+struct PlayerScoreKey
+{
+    IPlayer* player;
+    int      score;
+    int      field08;
+    int      field10;
+    double   timeConnected;
+};
+
+// The shipped selection test: true when `a` would replace `b` as the best candidate.
+bool scoreKeyBetter(const PlayerScoreKey& a, const PlayerScoreKey& b)
+{
+    if (a.score != b.score)
+        return a.score > b.score;
+    if (a.field08 != b.field08)
+        return a.field08 > b.field08;
+    if (a.field10 != b.field10)
+        return a.field10 < b.field10;
+    return a.timeConnected > b.timeConnected;
+}
+}
+
 // ELF 0x8301120 / PE 0x451070. Total score and field +0x08 are descending; field +0x10 is
-// ascending; connection time is descending. The sentinels and repeated virtual reads are shipped.
+// ascending; connection time is descending.
+//
+// [CHOSEN, not recovered] Same result, different algorithm. The shipped body is a selection sort
+// over the std::list: each pass walks the unsorted players, skips those already placed by
+// scanning the output list, and keeps the first player in list order that is strictly better
+// than the best so far, starting from the sentinels -999999 / -999999 / 999999 / 999999.0; a pass
+// that finds no player beating the sentinels ends the sort and leaves the rest out. That is
+// O(n^3): about 5 ms for 100 players, and stepWorld asks for this order every
+// tick (the remote-player fire loop), as does the demo map's spectator reference.
+// A stable sort on the same key gives the identical order - ties keep list order, a duplicated
+// player appears once at its first position - and the sentinel cut-off is applied after it.
 const std::list<IPlayer*>& PlayerManager::sortByScore(std::list<IPlayer*> players)
 {
-    m_playersByRank.resize(0);
-
-    while (players.size() != m_playersByRank.size())
+    std::vector<PlayerScoreKey> keys;
+    keys.reserve(players.size());
+    for (std::list<IPlayer*>::iterator it = players.begin(); it != players.end(); ++it)
     {
-        int bestScore = -999999;
-        int bestField08 = -999999;
-        int bestField10 = 999999;
-        double bestTimeConnected = 999999.0;
-        IPlayer* bestPlayer = 0;
-
-        for (std::list<IPlayer*>::iterator it = players.begin(); it != players.end(); ++it)
+        IPlayer* const player = *it;
+        bool alreadyListed = false;
+        for (size_t i = 0; i < keys.size(); ++i)
         {
-            IPlayer* player = *it;
-            bool alreadySorted = false;
-            for (std::list<IPlayer*>::iterator sorted = m_playersByRank.begin();
-                 sorted != m_playersByRank.end();
-                 ++sorted)
+            if (keys[i].player == player)
             {
-                if (*sorted == player)
-                    alreadySorted = true;
-            }
-
-            if (alreadySorted)
-                continue;
-
-            bool choose = false;
-            if (player->getScoreData()->m_score > bestScore)
-            {
-                choose = true;
-            }
-            else if (player->getScoreData()->m_score == bestScore)
-            {
-                if (player->getScoreData()->m_field08 > bestField08)
-                {
-                    choose = true;
-                }
-                else if (player->getScoreData()->m_field08 == bestField08)
-                {
-                    if (player->getScoreData()->m_field10 < bestField10)
-                    {
-                        choose = true;
-                    }
-                    else if (player->getScoreData()->m_field10 == bestField10
-                             && player->getTimeConnected() > bestTimeConnected)
-                    {
-                        choose = true;
-                    }
-                }
-            }
-
-            if (choose)
-            {
-                bestScore = player->getScoreData()->m_score;
-                bestField08 = player->getScoreData()->m_field08;
-                bestField10 = player->getScoreData()->m_field10;
-                bestTimeConnected = player->getTimeConnected();
-                bestPlayer = player;
+                alreadyListed = true;
+                break;
             }
         }
-
-        if (!bestPlayer)
-            break;
-
-        m_playersByRank.insert(m_playersByRank.end(), bestPlayer);
+        if (alreadyListed)
+            continue;
+        const PlayerScoreKey key = { player, player->getScoreData()->m_score,
+                                     player->getScoreData()->m_field08,
+                                     player->getScoreData()->m_field10,
+                                     player->getTimeConnected() };
+        keys.push_back(key);
     }
+    std::stable_sort(keys.begin(), keys.end(), scoreKeyBetter);
+
+    const PlayerScoreKey sentinel = { 0, -999999, -999999, 999999, 999999.0 };
+    m_playersByRank.resize(0);
+    for (size_t i = 0; i < keys.size() && scoreKeyBetter(keys[i], sentinel); ++i)
+        m_playersByRank.insert(m_playersByRank.end(), keys[i].player);
 
     return m_playersByRank;
 }

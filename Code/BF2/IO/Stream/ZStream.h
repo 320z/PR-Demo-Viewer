@@ -29,6 +29,9 @@ public:
     virtual bool canRead();                               // a reader exists
     virtual bool canWrite();                              // a writer exists
 
+    // [CHOSEN, not recovered] demo checkpoints snapshot and restore the reader.
+    ZReader* getReader() const { return m_reader; }
+
 private:
     int m_refCount;                                       // +04
     ZStreamMode m_mode;                                   // +08

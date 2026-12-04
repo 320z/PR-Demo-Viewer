@@ -182,6 +182,13 @@ bool BitStream::writeBits(const void* src, unsigned int nbits)
     }
 
     const unsigned char* in = static_cast<const unsigned char*>(src);
+    // [CHOSEN, not recovered] The shipped blit reads one source byte more than the field holds
+    // whenever the field does not start on a byte boundary (a 32-bit field spanning five buffer
+    // bytes reads five source bytes). Those extra bits land past the field and the tail below
+    // puts the buffer's own bits back over them, so they never reach the output - but the read
+    // itself faults when the source is the last field of an object ending at a page boundary
+    // (CreateKitEvent::serialize writing m_position.z). Past the source, zero is read instead.
+    const unsigned char* const inEnd = in + ((nbits + 7) >> 3);
 
     unsigned char*       firstPtr = m_buffer + (m_bitPos >> 3);
     unsigned char* const lastPtr  = m_buffer + ((end - 1) >> 3);
@@ -203,7 +210,8 @@ bool BitStream::writeBits(const void* src, unsigned int nbits)
     // source byte's low bits — the classic unaligned bit blit.
     while (firstPtr <= lastPtr)
     {
-        const unsigned char cur = *in++;
+        const unsigned char cur = in < inEnd ? *in : 0;
+        ++in;
         *firstPtr = (unsigned char)((cur << startBit) | (prev >> (8 - startBit)));
         ++firstPtr;
         prev = cur;

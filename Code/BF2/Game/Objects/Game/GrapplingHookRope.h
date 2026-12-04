@@ -19,6 +19,7 @@ class GrapplingHookContainerDetachEvent;
 class GrapplingHookCreateEvent;
 class GrapplingHookUpdateEvent;
 class ServerConnection;
+struct DemoCheckpointObjectAccess;   // [CHOSEN, not recovered] demo checkpoints read the join fields
 class ServerGameLogic;
 
 namespace world {
@@ -107,6 +108,7 @@ private:
     // clientSendDatabase's late-join replay reads back the same four creation fields that
     // GrapplingHookCreateEvent::executeClient writes (ELF 0x808ADA1..0x808AE4B / PE 0x54C7E0 arm).
     friend class ::dice::hfe::ServerConnection;
+    friend struct ::dice::hfe::DemoCheckpointObjectAccess;   // [CHOSEN] the same fields, for checkpoints
 
     /* ELF +0x138 */ int m_refCount;
     /* ELF +0x13C */ std::list<ISoldier*> m_soldiers;

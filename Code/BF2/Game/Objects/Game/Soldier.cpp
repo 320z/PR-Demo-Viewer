@@ -5,6 +5,7 @@
 
 
 #include "Soldier.h"
+#include "GrapplingHookRopeContainer.h"   // [CHOSEN, not recovered] forgetSoldier
 
 #include <cmath>
 #include <algorithm>
@@ -17,6 +18,8 @@
 #include "../Item.h"                       // IItemObject faces - addItem / enableItem / setActiveWeapon
 #include "../GenericFireArmTemplate.h"     // isSelectable / the gas-mask + NVG device flags
 #include "../Weapons/GenericFireArm.h"     // primary-vtable firearm calls
+#include "../Weapons/AnimationComponents/AnimationComp.h"   // [CHOSEN] demo warm-up: updateOnZooming
+#include "../Base/Camera.h"                // [CHOSEN] demo warm-up: the camera's first update
 #include "../IItemTemplate.h"              // addWeapon's default-weapon match
 #include "../../../Core/Debug.h"           // the four attested Soldier.cpp Debug lines
 #include "../../../Scene/Object/ObjectUtil.h"   // world::updateFlagsRecursive
@@ -57,6 +60,7 @@
 #include "../../../Physics/MaterialManager.h"    // handleCollision's barbwire lookup
 #include "../../../Physics/Material.h"           // Material::getIsBarbwire (IMaterial slot 27)
 #include "../../IGame.h"                         // game->queryInterface(IID_IGameServer)
+#include "../../IGameClient.h"                   // [CHOSEN, not recovered] the demo's first-person player
 #include "../ISpawnPoint.h"     // setProneOnSpawn - updateSoldierSpawnPoint
 #include "../../../Core/System.h"                // WorldPref::getTickCount
 #include "../../../Math/Mat4.h"
@@ -90,6 +94,17 @@ void findPlayerInputObjects(IObject* root, std::list<IObject*>& out, bool stopAt
 // Shared services used by soldier movement, collision and presentation.
 extern IBase* heightmapCluster;                  // ds:0x8ABAF24 - Core/Globals.cpp
 extern IBase* materialManager;                   // ds:0x8AD2820 - Core/Globals.cpp
+
+namespace {
+// [CHOSEN, not recovered] The player a playing demo shows in first person, whose HUD is shown.
+bool isDemoFirstPersonPlayer(IPlayer* player)
+{
+    if (!player || playerManager->getLocalHumanPlayer() || !game || !game->isPlayingDemo())
+        return false;
+    IGameClient* const client = static_cast<IGameClient*>(game->queryInterface(IID_IGameClient));
+    return client && client->getDemoFirstPersonPlayerId() == player->getId();
+}
+} // namespace
 
 // Console-backed soldier tuning. Pose and speed tables capture values at static initialization.
 // Swim pose rows reuse sprint variable names, so their values alias the sprint row.
@@ -1605,6 +1620,7 @@ void SoldierTemplate::releaseAnimation()
 // Drops the kit and releases animation, sound and weak occupant references.
 Soldier::~Soldier()
 {
+    GrapplingHookRopeContainer::forgetSoldier(this); // [CHOSEN, not recovered] see forgetRope
     dropKit();
     releaseAnimation();
     m_soldierSound->stopDrowningSound();
@@ -1936,7 +1952,9 @@ void Soldier::handleUpdate(float deltaTime, unsigned int flags)
         }
     }
 
-    if (isLocalPlayersSoldier && getOccupingPlayer()
+    // [CHOSEN, not recovered] During a demo the player shown in first person is hidden like the
+    // local one (in a vehicle, or holding a device); hasFirstPersonView below picks that player.
+    if ((isLocalPlayersSoldier || (game && game->isPlayingDemo())) && getOccupingPlayer()
         && (holdingDevice || !hasHandWeaponActive() || m_weaponStowed))
     {
         getOccupingPlayer()->getCamera();                                       // result discarded
@@ -1950,7 +1968,17 @@ void Soldier::handleUpdate(float deltaTime, unsigned int flags)
     if (!getOccupingPlayer()
         || getOccupingPlayer() != playerManager->getLocalHumanPlayer())
     {
-        if (getOccupingPlayer() && m_characterMode != 1)
+        // [CHOSEN, not recovered] A playing demo shows the player its camera follows in first
+        // person (Player::hasFirstPersonView); that soldier takes the first-person mode, and goes
+        // back to the third-person one when the view moves on, instead of the shipped abort.
+        if (getOccupingPlayer() && game && game->isPlayingDemo())
+        {
+            const int mode = getOccupingPlayer()->hasFirstPersonView() ? 0 : 1;
+            if (mode == 0 && m_characterMode != 0)
+                warmUpFirstPersonAnimations();               // not the weapon's draw again
+            setCharacterMode(mode);
+        }
+        else if (getOccupingPlayer() && m_characterMode != 1)
             std::abort();                                                       // as shipped
     }
     else if (objectArmorComp(this)->getStatus() != 1)
@@ -2563,6 +2591,12 @@ void Soldier::setActiveWeapon(IObject* weapon, int slot)
             eventManager->postEvent(static_cast<EventCategory>(2), 31, this, 0.0f);
             eventManager->postEvent(static_cast<EventCategory>(2), 32, payload, 0.0f);
         }
+        // [CHOSEN, not recovered] The demo's first-person player updates his HUD for the new
+        // weapon too; the weapon-selection menu (32) is for the one who chose, so it stays out.
+        else if (isDemoFirstPersonPlayer(getOccupingPlayer()))
+        {
+            eventManager->postEvent(static_cast<EventCategory>(2), 31, this, 0.0f);
+        }
         return;
     }
 }
@@ -2881,6 +2915,135 @@ void Soldier::setCharacterMode(int mode)
         return;
     m_characterMode = mode;
     applyAnimationsOnSkeleton(0.0f, true);                   // [FRONTIER]
+}
+
+// [CHOSEN, not recovered] Demo playback: applies at once what handleUpdate decides every tick for a
+// soldier the demo shows, or stops showing, in first person - his body hidden in a first-person
+// view without a hand weapon (a vehicle seat, a device, a stowed weapon), and his character mode -
+// so a view change made while the demo is paused, when no tick runs, shows the right model.
+void Soldier::refreshDemoView()
+{
+    IPlayer* const occupant = getOccupingPlayer();
+    if (!occupant || !game || !game->isPlayingDemo())
+        return;
+
+    bool holdingDevice = false;
+    IPlayerControlObject* pco = 0;
+    for (IObject* node = this; node && !pco; node = node->getParent())
+        pco = static_cast<IPlayerControlObject*>(node->queryInterface(IID_IPlayerControlObject));
+    if (pco)
+        if (IObject* const active = pco->getActiveWeapon(0))
+            if (const IObjectTemplate* const t = active->getTemplate())
+                holdingDevice = t->getClassID() == CID_GenericFireArmTemplate
+                             && static_cast<const GenericFireArmTemplate*>(t)->m_isGasMask;
+
+    const bool firstPerson = occupant->hasFirstPersonView();
+    if (firstPerson && (holdingDevice || !hasHandWeaponActive() || m_weaponStowed))
+        updateFlags(0, 2);
+    else
+        updateFlags(2, 0);
+
+    const int mode = firstPerson ? 0 : 1;
+    if (mode == 0 && m_characterMode != 0)
+        warmUpFirstPersonAnimations();
+    setCharacterMode(mode);
+
+    // handleUpdate's step 7: the kit (headgear, pouches and the rest of the third-person gear)
+    // shows in third person only.
+    if (m_kit)
+    {
+        if (m_characterMode == 1)
+            m_kit->updateFlags(0, 1);
+        else
+            m_kit->updateFlags(1, 0);
+    }
+    // The new mode's systems take the soldier's movement, pose and look as a tick would give them,
+    // then the skeleton takes their pose; the visual update draws it every frame, paused or not.
+    updateAnimationSystems(0.0f);
+    applyAnimationsOnSkeleton(0.0f, true);
+}
+
+// [CHOSEN, not recovered] Demo playback shows every soldier in third person, and only the active
+// mode's animation systems advance, so the first-person ones - his and his weapon's - stand where
+// they were when he last had them, at the weapon's draw for a weapon never shown in first person.
+// Before a demo first shows him in first person they are run on for the time the weapon has been
+// in hand, so the view starts where he is instead of drawing the weapon again. The run is capped
+// at the weapon's draw (its delayToUse) plus half a second, and at least three seconds: mods draw
+// for longer (mounted guns, rifle grenades, launchers), and a shorter run left the end of the draw
+// on screen. Fifteen seconds is
+// the ceiling, since a template can carry a never-usable delayToUse of 9999. The steps follow
+// updateAnimation's order: the weapon takes the soldier's movement and pose, advances, then the
+// soldier's system advances.
+void Soldier::warmUpFirstPersonAnimations()
+{
+    IObject* const item = getItem(m_activeItemIndex);
+    // [CHOSEN, not recovered] The eye starts at the pose's camera position. updateCameraTransformation
+    // eases the soldier camera toward it by a fixed share per tick (the camera-movement-speed-on-*
+    // variables, 0.5 shipped), from wherever it was: a camera the demo has not updated yet still has
+    // its first update to come, which puts it back at its template position
+    // (RotationalBundle::applyPendingFirstRotation), and one shown before may be anywhere on the way
+    // down, so the view sank onto the eye like a landing. The first update runs now, the look angles
+    // turn the camera, and the eye is placed.
+    if (ICameraObject* const camera = getSoldierCamera())
+        if (IObject* const cameraObject = static_cast<IObject*>(camera->queryInterface(IID_IObject)))
+        {
+            if (cameraObject->getTemplate()
+                && cameraObject->getTemplate()->getClassID() == CID_CameraTemplate)
+                static_cast<Camera*>(camera)->applyPendingFirstRotation();
+            updateCameraTransformation();
+            const Vec3& eye = getPoseCameraPosition(getParent() ? 1 : m_pose);
+            Mat4 transform = cameraObject->getRelativeTransformation();
+            transform.m[12] = eye.x;
+            transform.m[13] = eye.y;
+            transform.m[14] = eye.z;
+            cameraObject->setRelativeTransformation(transform);
+        }
+
+    if (!item || (item->getFlags() & 1u) || !m_animationSystem1P)
+        return;
+
+    float seconds = 3.0f;
+    if (item->getTemplate()->getClassID() == CID_GenericFireArmTemplate)
+    {
+        const GenericFireArm* const firearm = static_cast<const GenericFireArm*>(item);
+        const int drawTicks = firearm->m_template->m_delayToUseTimes30;
+        const float drawSeconds = static_cast<float>(drawTicks) / 30.0f + 0.5f;
+        if (drawSeconds > seconds)
+            seconds = drawSeconds < 15.0f ? drawSeconds : 15.0f;
+        const int drawnAt = firearm->m_deployDoneTick - drawTicks;
+        const float inHand = static_cast<float>(WorldPref::getTickCount() - drawnAt) / 30.0f;
+        if (inHand >= 0.0f && inHand < seconds)
+            seconds = inHand;
+    }
+
+    anim::IAnimationSystem* itemSystem = 0;
+    if (IAnimatedBundle* const bundle =
+            static_cast<IAnimatedBundle*>(item->queryInterface(IID_IAnimatedBundle)))
+    {
+        bundle->setActiveAnimationSystem(0);
+        itemSystem = static_cast<anim::IAnimationSystem*>(bundle->getActiveAnimationSystem());
+    }
+    // A weapon's zoom reaches its animations as trigger message 4, which the firearm's update sets
+    // on its active system - the third-person one until now. The first-person one takes it before
+    // the run, or the run ends unzoomed and the view zooms in again on the next update.
+    if (item->getTemplate()->getClassID() == CID_GenericFireArmTemplate)
+    {
+        GenericFireArm* const firearm = static_cast<GenericFireArm*>(item);
+        if (firearm->m_animationComp)
+            firearm->m_animationComp->updateOnZooming(firearm->getZoom());
+    }
+
+    m_animationSystem1P->setTriggerPose(static_cast<unsigned int>(m_pose));
+    const float step = 1.0f / 30.0f;
+    for (float elapsed = 0.0f; elapsed < seconds; elapsed += step)
+    {
+        if (itemSystem)
+        {
+            m_animationSystem1P->copyStateToSystem(itemSystem, true);
+            itemSystem->update(item, step);
+        }
+        m_animationSystem1P->update(this, step);
+    }
 }
 
 // Returns the soldier-template implementation for its class id, otherwise delegates to BundleTemplate.
@@ -3416,6 +3579,10 @@ void Soldier::updateWeaponIsActiveState()
         int payload[2] = { m_activeItemIndex, 0 };
         eventManager->postEvent(static_cast<EventCategory>(2), 31, this, 0.0f);
         eventManager->postEvent(static_cast<EventCategory>(2), 32, payload, 0.0f);
+    }
+    else if (isDemoFirstPersonPlayer(getOccupingPlayer()))       // [CHOSEN] as setActiveWeapon
+    {
+        eventManager->postEvent(static_cast<EventCategory>(2), 31, this, 0.0f);
     }
 }
 

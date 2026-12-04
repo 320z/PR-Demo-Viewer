@@ -107,6 +107,17 @@ void BF2HudManager::handleGameInput(float /*delta*/, io::GameInput& input)
         bounds.y = centeredInputOrigin(m_field224, ref2System->getHeight());
         sensitivity = m_field17c;
     }
+    // [CHOSEN, not recovered] The demo controls rose (mode 31, demo playback only) frees the
+    // pointer over the whole HUD instead of its rose box, so it can reach the progress bar, and
+    // moves it at the pointer sensitivity (setPointerMouseSensitivity) instead of the rose's.
+    // Pointer coordinates are centred (0,0 is the screen centre), like the rose box above.
+    if (getMode() == 31) {
+        sensitivity = m_field180;
+        bounds.width = static_cast<float>(ref2System->getWidth());
+        bounds.height = static_cast<float>(ref2System->getHeight());
+        bounds.x = centeredInputOrigin(0.0f, bounds.width);
+        bounds.y = centeredInputOrigin(0.0f, bounds.height);
+    }
     float* position = ref2System->getPointerPosition();
     const bool absolute = static_cast<io::IInputDeviceManager*>(io::inputDeviceManager)
             ->getInputDevice(io::IDFFalcon)

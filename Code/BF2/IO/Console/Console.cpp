@@ -38,6 +38,27 @@ extern OldConsole* g_executingConsole;       // ds:0x8AC3C88 - see handleCommand
 // Shared mutable output sink for callers that discard console output.
 std::string Console::ignoredString_;
 
+// [CHOSEN, not recovered] The block state of if/elseIf/else, beginRem and beginNoExecution, kept per
+// parser depth until the Level fields that hold it are identified. incDepth and decDepth clear a
+// depth's state as they reset its Level, so a script that leaves a block open does not carry it into
+// every later script at that depth.
+namespace {
+struct BranchState { bool executing; bool branchTaken; int skipNesting; };
+std::vector<BranchState> s_branch[10 + 1];
+int s_remDepth[10 + 1];
+int s_noExecDepth[10 + 1];
+
+int blockDepthIndex(int depth) { return (depth >= 0 && depth <= 10) ? depth : 0; }
+
+void resetScriptBlocks(int depth)
+{
+    const int i = blockDepthIndex(depth);
+    s_branch[i].clear();
+    s_remDepth[i] = 0;
+    s_noExecDepth[i] = 0;
+}
+} // namespace
+
 // Evaluates a console expression and writes a diagnostic to error on invalid syntax.
 // Equality compares strings; ordering uses atof; boolean operations use atoi.
 // Unary negation arrives as lhs="!" or "not", op=operand and an empty rhs.
@@ -400,26 +421,27 @@ int OldConsole::handleCommand(const std::string& cmd, std::string& result, Acces
     if (line.empty())
         return 1;
 
-    // [CHOSEN] `rem` handling here. The real function has a full keyword table.
-    if (line.find("rem ", 0) == 0 || line == "rem")
-        return 1;
+    // [CHOSEN] `rem` handling here. The real function has a full keyword table; it compares the
+    // keyword ignoring case, so "REM ..." and "rem<tab>..." are comments too.
+    {
+        std::istringstream words(line);
+        std::string firstWord;
+        words >> firstWord;
+        if (compareIgnoreCase(firstWord, "rem") == 0)
+            return 1;
+    }
 
     // After "return" every remaining line of the script is accepted unexecuted, block keywords included.
     if (m_currentLevel && m_currentLevel->m_returned)
         return 1;
 
     // Handles conditional branches and script execution. Skipped branches only process nesting keywords.
-    // [CHOSEN interim] Branch state is stored by parser depth; move it into Level when its [UNRESOLVED] tail fields are identified.
+    // [CHOSEN interim] Branch state is stored by parser depth (s_branch above).
     {
-        struct BranchState { bool executing; bool branchTaken; int skipNesting; };
-        static std::vector<BranchState> s_branch[10 + 1];
-        std::vector<BranchState>& stack = s_branch[(m_depth >= 0 && m_depth <= 10) ? m_depth : 0];
+        std::vector<BranchState>& stack = s_branch[blockDepthIndex(m_depth)];
 
         // Comment and no-execution blocks skip statements and support nested begin/end pairs.
-        // [CHOSEN interim] Their counters are stored by parser depth until the Level fields are identified.
-        static int s_remDepth[10 + 1];
-        static int s_noExecDepth[10 + 1];
-        const int levelIdx = (m_depth >= 0 && m_depth <= 10) ? m_depth : 0;
+        const int levelIdx = blockDepthIndex(m_depth);
         int& remDepth    = s_remDepth[levelIdx];
         int& noExecDepth = s_noExecDepth[levelIdx];
 
@@ -1651,6 +1673,7 @@ bool OldConsole::incDepth()
 
     ++m_depth;
     m_levels[m_depth].reset();              // the level being entered, after the increment
+    resetScriptBlocks(m_depth);             // [CHOSEN] see s_branch
     m_currentLevel = &m_levels[m_depth];
     return true;
 }
@@ -1661,6 +1684,7 @@ bool OldConsole::decDepth()
         return false;
 
     m_levels[m_depth].reset();              // the level being left, before the decrement
+    resetScriptBlocks(m_depth);             // [CHOSEN] see s_branch
     --m_depth;
     m_currentLevel = &m_levels[m_depth];
     return true;

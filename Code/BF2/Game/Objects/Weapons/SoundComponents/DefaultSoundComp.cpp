@@ -17,6 +17,7 @@
 #include "../../IPlayer.h"
 #include "../../../../Core/Debug.h"
 #include "../../../../Core/Ids.h"
+#include "../../../../Game/IGame.h"                 // [CHOSEN] demo first person: game->isPlayingDemo
 #include "../../../../Core/System.h"
 #include "../../../../IO/Stream/IStream.h"
 #include "../../../../Scene/Object/ObjectTypes/Base/ObjectTemplateManager.h"
@@ -66,6 +67,7 @@ DefaultSoundComp::DefaultSoundComp(DefaultSoundCompTemplate* objectTemplate)
     , m_continuousFirePlaying(false)
     , m_hadFourSampleStart(false)
     , m_enabled(false)
+    , m_continuousFire1P(false)                                   // [CHOSEN, not recovered]
     , m_lastEnableTick(0)
 {
     // WeaponComp has no emitted constructor. Retail seeds its base reference count here and leaves
@@ -205,6 +207,7 @@ void DefaultSoundComp::postFire(WeaponFireEvent& event)
     {
         const bool continuous = static_cast<int>(event.fireRate) == 2;
         m_continuousFirePlaying = continuous;
+        m_continuousFire1P = sound != m_sounds[Fire3P];          // [CHOSEN, not recovered]
 
         int playCount = event.maxProjectilesToFire;
         if (continuous)
@@ -348,7 +351,12 @@ void DefaultSoundComp::enable()
         return;
 
     m_enabled = true;
-    if (!isBackstepping())
+    // [CHOSEN, not recovered] A demo's players are all remote: every item switch arrives through
+    // the soldier's network state, bracketed by the item-switch latch (isBackstepping), so no
+    // deploy sound ever played. The player a demo shows in first person hears their own, as the
+    // local player of a game does; the others stay as shipped.
+    const bool demoFirstPerson = game && game->isPlayingDemo() && is1P();
+    if (!isBackstepping() || demoFirstPerson)
     {
         if (WorldPref::getTickCount() - m_lastEnableTick > 9)
         {
@@ -425,6 +433,37 @@ GenericFireArm* DefaultSoundComp::firearm() const
     return m_alternateParent
         ? m_alternateParent
         : static_cast<GenericFireArm*>(m_initObject);
+}
+
+// [CHOSEN, not recovered] See the header. postFire's variant choice, repeated when the view has
+// moved since the sound started; the loop restarts with the other variant.
+void DefaultSoundComp::syncContinuousFireView()
+{
+    if (!m_continuousFirePlaying)
+        return;
+    const bool firstPerson = (m_sounds[Fire1P] || m_sounds[Fire1POutdoor]) && is1P();
+    if (firstPerson == m_continuousFire1P)
+        return;
+
+    fireStop(false);
+    ISound* sound = m_sounds[Fire3P];
+    if (firstPerson)
+    {
+        Vec3 position = Vec3::getZero();
+        if (IPlayer* const player = firearm()->getPlayer())
+            if (ICameraObject* const camera = player->getCamera())
+                if (IObject* const cameraObject =
+                        static_cast<IObject*>(camera->queryInterface(IID_IObject)))
+                    position = cameraObject->getAbsolutePosition();
+        sound = (!m_sounds[Fire1POutdoor] || !g_bfSound->isOutdoors(position))
+            ? m_sounds[Fire1P]
+            : m_sounds[Fire1POutdoor];
+    }
+    if (!sound)
+        return;
+    sound->play(0);                                               // postFire's continuous loop
+    m_continuousFirePlaying = true;
+    m_continuousFire1P = firstPerson;
 }
 
 bool DefaultSoundComp::is1P()

@@ -1366,6 +1366,15 @@ void videoOptionsInitialize(void* base)
     // [CHOSEN, not recovered] Skip automatic detection and preset 1 at initialization.
     // This avoids the startup benchmark and its 800x600/AA-off reset; profile application
     // supplies requested settings later.
+    // The shipped tail is `call [eax+34h]` (detectQualityLevel, result dropped), then
+    // `push 1; call [edx+30h]` (applyQualityPreset(1)) - read at 0x10010A34..0x10010A41 in the 1.50
+    // repack's RendDX9.dll. Preset 1 ends with setViewDistanceScale(0.9f), the only store of +0x100 before a
+    // profile applies its settings, and BF2Render::render multiplies the far plane by it.
+    // [CHOSEN, partial restoration] [RETIRE-WHEN: renddx9-video-options-startup-preset]
+    // Keep that one store so a demo started with +demo before any profile login (no
+    // VideoSettings apply yet) is not drawn with a zero far plane. The quality rows above already
+    // hold preset 1's medium values; its resolution and antialiasing selections stay skipped.
+    videoOptions_setViewDistanceScale(vo, nullptr, 0.9f);
 
     ::renddx9abi::logf("VideoOptions::initialize: %dx%d @%dHz skipMip=%d; quality row = all 2 "
                        "(getQuality(0)=%d terrain, getQuality(7)=%d filter); maxQuality[7]=%d",

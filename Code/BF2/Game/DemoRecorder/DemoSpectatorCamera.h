@@ -41,7 +41,8 @@ public:
     enum Mode
     {
         Mode_FreeCamera = 0,
-        Mode_FollowPlayer = 1
+        Mode_FollowPlayer = 1,
+        Mode_FirstPerson = 2      // [CHOSEN, not recovered] OpenBF2: the followed player's own view
     };
 
     explicit DemoSpectatorCamera(DemoRecorder* recorder);
@@ -80,6 +81,8 @@ private:
     void nextMode();
     void handleFollowInput(const io::PlayerInput& input, float deltaTime);
     void updateLookAtMatrix();
+    void updateFirstPersonMatrix();                   // [CHOSEN, not recovered]
+    void leaveFirstPersonCockpit();                   // [CHOSEN, not recovered]
     void calcCameraFromUpdates(float interpolation);  // [FRONTIER]
 
 public:
@@ -112,10 +115,68 @@ public:
     /* +0x9C */ int                     m_trackTimeOffset;
     /* +0xA0 */ float                   m_visualTime;
 
+    // [CHOSEN, not recovered] OpenBF2 additions after the shipped record, for demo seeking: a
+    // rewind resets the world, which destroys the players and the free camera. saveViewForSeek
+    // keeps the followed player, the mode and the free camera's transform; restoreViewAfterSeek
+    // puts them back once the seek reaches its target.
+    void saveViewForSeek();
+    // [CHOSEN, not recovered] The player seen in first person, or -1: Player::hasFirstPersonView
+    // and the soldier treat that player like the local one, for drawing and animation only.
+    int getFirstPersonPlayerId();
+    void restoreViewAfterSeek();
+    bool m_seekViewSaved;
+    bool m_seekSavedHasTransform;
+    int  m_seekSavedPlayerId;
+    int  m_seekSavedMode;
+    Mat4 m_seekSavedTransform;
+    // [CHOSEN, not recovered] the first-person view has sent the shown player's vehicle camera
+    // the enter message (2), which switches the vehicle to its cockpit geometry.
+    bool m_cockpitEntered;
+    // [CHOSEN, not recovered] the exact time of the last first-person view: the shown player's
+    // chase views smooth over the time between views, the way the local player's camera is asked
+    // once per frame with the frame time.
+    double m_firstPersonClock;
+    // [CHOSEN, not recovered] the player last shown in first person (-1 for none): a change is
+    // applied at once to both soldiers and to the renderer's view player, since a paused demo
+    // runs no tick that would.
+    int m_shownFirstPersonId;
+    void syncFirstPersonView();
+
+    // [CHOSEN, not recovered] OpenBF2 addition: the cinematic camera. In a
+    // demo the free camera is driven here instead of by FreeCamera::handlePlayerInput, with the
+    // same moves; at a smoothing level above 0 (demoCameraSmoothing) its turn rates and speeds
+    // ease toward what the mouse and keys ask, so it starts, stops and turns smoothly and any
+    // number of turns stays exact. In the roll mode (demoCameraRollMode) A and D roll it about
+    // its own forward axis instead of moving sideways, and it keeps that roll; the normal mode
+    // keeps it level, as the shipped free camera does. The follow view eases its orbit (angles,
+    // distance, height) the same way; the first-person view stays the player's own.
+    void driveFreeCamera(const io::PlayerInput& input, float deltaTime);
+    void stopFreeCamera();
+    float  m_freeTurn[3];         // eased turn rates, degrees per second: yaw, pitch, roll
+    float  m_freeMove[3];         // eased speeds, metres per second: right, forward, up
+    bool   m_freeFast;            // the fast speed holds while flying forward, as shipped
+    float  m_smoothStep;          // wall-clock seconds since the previous view, capped
+    double m_smoothClock;         // -1 before the first view
+    int    m_smoothMode;          // the mode the smoothed state belongs to, -1 for none
+    bool   m_smoothOrbitValid;
+    float  m_smoothOrbitYaw;      // degrees, as m_yaw / m_pitch
+    float  m_smoothOrbitPitch;
+    float  m_smoothDistance;
+    float  m_smoothHeight;
+
 private:
     DemoSpectatorCamera(const DemoSpectatorCamera&);       // not in the binary; not generated
     DemoSpectatorCamera& operator=(const DemoSpectatorCamera&);
 };
+
+// [CHOSEN, not recovered] The cinematic camera's smoothing level, 0 (off) to 3: demo.setCameraSmoothing
+// and the progress bar's buttons set it.
+int  demoCameraSmoothing();
+void setDemoCameraSmoothing(int level);
+// [CHOSEN, not recovered] The free camera's roll mode (A and D roll instead of moving sideways):
+// demo.toggleCameraRoll and the progress bar's button switch it.
+bool demoCameraRollMode();
+void setDemoCameraRollMode(bool on);
 
 } // namespace hfe
 } // namespace dice

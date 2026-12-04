@@ -4,8 +4,31 @@
 
 struct z_stream_s; // zlib; the header stays free of zlib.h
 
+#include <memory>
+#include <vector>
+
 namespace dice { namespace hfe { namespace io {
 class IStream;
+
+// [CHOSEN, not recovered] OpenBF2 addition for demo checkpoints: everything a ZReader needs to go
+// on reading from a point it once reached - a copy of the inflate state (inflateCopy, which carries
+// the 32 KB window), the source position after its last read, and the input it had read but not yet
+// inflated. Owns its z_stream copy.
+struct ZReaderSnapshot
+{
+    z_stream_s* zstream;
+    std::vector<unsigned char> pendingInput;
+    int sourcePosition;
+    bool eof;
+    bool inputExhausted;
+
+    ZReaderSnapshot();
+    ~ZReaderSnapshot();
+
+private:
+    ZReaderSnapshot(const ZReaderSnapshot&);
+    ZReaderSnapshot& operator=(const ZReaderSnapshot&);
+};
 
 // in both ports: three flag bytes, the z_stream, the source stream, the
 // staging buffer's size and pointer.
@@ -19,6 +42,12 @@ public:
     bool fill_zinput();                          // refill next_in from the source; true once it is dry
     unsigned int read(void* buffer, unsigned int size);
     bool eof() const;                            // 843A850 / PE 6D5150: at end, or no source
+
+    // [CHOSEN, not recovered] demo checkpoints. snapshot is null when the source cannot report its
+    // position; restore seeks the source back and replaces the inflate state, and false leaves
+    // the reader unusable (the caller reopens the stream).
+    std::shared_ptr<ZReaderSnapshot> snapshot() const;
+    bool restore(const ZReaderSnapshot& snapshot);
 
 private:
     bool m_eof;                                  // +00  Z_STREAM_END reached

@@ -10,6 +10,7 @@
 
 #include "../Core/IBase.h"
 #include "../Math/Vec3.h"
+#include "../Math/Mat4.h"   // [CHOSEN, not recovered] getDemoViewTransform
 
 namespace dice {
 namespace hfe {
@@ -91,6 +92,22 @@ public:
     // +0x7C  forwards to IGame::sendUDPPacket. PE 4D2B00 -> 4D2840. Declared with IGame's exact
     //        signature so one GameClient body overrides both slots.
     virtual void sendUDPPacket(const char* address, unsigned short port, void* data, int size) = 0;
+    // +0x80  [CHOSEN, not recovered] OpenBF2 addition after the shipped slots, for the demo
+    //        progress bar: elapsed and total ticks of the playing demo (DemoRecorder::
+    //        getPlaybackPosition), false without one or before its length is known.
+    virtual bool getDemoPlaybackPosition(int* elapsedTicks, int* totalTicks) = 0;
+    // +0x84  [CHOSEN, not recovered] OpenBF2 addition: jump the playing demo to a time in seconds
+    //        from its start (forward by fast-forwarding, backward by rewinding first).
+    virtual void seekDemo(float seconds) = 0;
+    // +0x88  [CHOSEN, not recovered] OpenBF2 addition: while a demo seek runs, its target in
+    //        ticks from the demo start; false when no seek runs.
+    virtual bool getDemoSeekTarget(int* targetTicks) = 0;
+    // +0x8C  [CHOSEN, not recovered] OpenBF2 addition: the demo camera's world transform (the
+    //        view BF2Render draws); false without a playing demo. The spectator map centres on it.
+    virtual bool getDemoViewTransform(Mat4* out) = 0;
+    // +0x90  [CHOSEN, not recovered] OpenBF2 addition: the player the demo camera shows in first
+    //        person, or -1. Player::hasFirstPersonView and Soldier treat that player as local.
+    virtual int getDemoFirstPersonPlayerId() = 0;
 };
 
 } // namespace hfe

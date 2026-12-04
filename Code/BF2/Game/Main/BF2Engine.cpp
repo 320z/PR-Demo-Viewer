@@ -1741,9 +1741,11 @@ bool BF2Engine::mainLoop()
     if (game)
         updateMenuPause(*savedPauseState, menuLogic != 0);          //  on the heap int
     {
+        // [CHOSEN, not recovered] a demo seek also mutes: it simulates up to 90 ticks a frame.
         const bool hudOrMenuUp = menuLogic != 0
                               || (hudManager && hudManager->isMenuLoading())
-                              || g_system->getSimulationRate() != 100;
+                              || g_system->getSimulationRate() != 100
+                              || (demo && demo->isSeeking());
         // Mute reason 2 tracks menu/loading HUD or a nonstandard simulation rate.
         g_bfSound->setMuteState(static_cast<MuteState>(2), hudOrMenuUp);
         // : the same global's +0xC8 = ELF +0xCC, IBfSound::getForceUpdate() const; facade
@@ -1839,7 +1841,23 @@ bool BF2Engine::mainLoop()
     // THE frame - BF2.exe 0x40CA80. Never in a dedicated image: isDedicated() gates it and every
     // object it touches is client-only.
     bool rendered = false;
-    if (!moviePlayer && !isDedicated() && demo->allowRendering() && !menuLogic && byte52)
+    // [CHOSEN, not recovered] A demo seek draws only its first frame, which shows the progress
+    // bar's "Loading..." and target; its other frames only simulate, until the target.
+    bool seekSkipsFrame = false;
+    {
+        static bool s_seekFrameDrawn = false;
+        if (demo && demo->isSeeking())
+        {
+            seekSkipsFrame = s_seekFrameDrawn;
+            s_seekFrameDrawn = true;
+        }
+        else
+        {
+            s_seekFrameDrawn = false;
+        }
+    }
+    if (!seekSkipsFrame && !moviePlayer && !isDedicated() && demo->allowRendering() && !menuLogic
+        && byte52)
     {
         // Keep the player's camera in interpolated mode only for this frame.
         world::ICameraObject* heldCamera = 0;

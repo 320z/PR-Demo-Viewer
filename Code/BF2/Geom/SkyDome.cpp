@@ -411,6 +411,23 @@ SkyDome::SkyDome()
     m_paramFlareParams =
         dx9rend::effectGetShaderParameterTyped(m_effect, vc71::string("FLAREPARAMS"));
     m_paramFogColor = dx9rend::effectGetShaderParameterTyped(m_effect, vc71::string("fogColor"));
+    // [CHOSEN, not recovered] The parameter map is keyed by semantic and compared case-sensitively,
+    // and no sky shader declares "fogColor": retail SkyDome.fx has `underwaterFog : FogColor`, and a
+    // mod's sky shader may give that parameter another name and read it as the world fog colour.
+    // When the effect has no "fogColor", bind the FogColor semantic the shader does declare; the
+    // draw already uploads the world fog colour into it every frame.
+    if (m_paramFogColor && !m_paramFogColor->getD3DXParam())
+    {
+        dx9rend::ShaderParameter* const declared =
+            dx9rend::effectGetShaderParameterTyped(m_effect, vc71::string("FogColor"));
+        if (declared && declared->getD3DXParam())
+        {
+            m_paramFogColor->release();
+            m_paramFogColor = declared;
+        }
+        else if (declared)
+            declared->release();
+    }
     m_paramLightingBlend =
         dx9rend::effectGetShaderParameterTyped(m_effect, vc71::string("LIGHTINGBLEND"));
     m_paramLightingColor =

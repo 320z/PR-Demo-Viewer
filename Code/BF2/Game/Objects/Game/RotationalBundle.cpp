@@ -155,6 +155,22 @@ void RotationalBundle::applyRotation(const Vec3& rotation)
     }
 }
 
+// [CHOSEN, not recovered] Demo playback: handleUpdate's first-update placement (m_byte188), run
+// ahead of it. A soldier's camera is a RotationalBundle, and a demo updates it only once it shows
+// that soldier in first person; that first update put the camera back at its template position
+// one tick after the view switched to him, and the camera then sank onto his eye. Soldier::warmUpFirstPersonAnimations runs it before placing the eye.
+void RotationalBundle::applyPendingFirstRotation()
+{
+    if (!m_byte188 || !getParent())
+        return;
+    m_byte188 = false;
+    applyRotation(m_currentRotation);
+    const Mat4& transform = getAbsoluteTransformation();
+    m_forwardAxis.x = transform.m[8];
+    m_forwardAxis.y = transform.m[9];
+    m_forwardAxis.z = transform.m[10];
+}
+
 // Compensates yaw for parent rotation relative to the root before applying the local rotation.
 void RotationalBundle::applyStabilizedRotation()
 {

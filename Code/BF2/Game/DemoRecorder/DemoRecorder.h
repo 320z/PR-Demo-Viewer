@@ -7,6 +7,7 @@
 #ifndef GAME_DEMORECORDER_DEMORECORDER_H     // [INFERRED] guard style
 #define GAME_DEMORECORDER_DEMORECORDER_H
 
+#include <memory>
 #include <list>
 #include <string>
 
@@ -18,7 +19,7 @@
 namespace dice {
 namespace hfe {
 
-namespace io { class BitStream; class IStream; }
+namespace io { class BitStream; class IStream; struct ZReaderSnapshot; }
 
 class DemoHeader;
 
@@ -90,6 +91,38 @@ public:
     int  getCurrentDemoPlayerId();
     bool getIsFreeFlying();
 
+    // [CHOSEN, not recovered] OpenBF2 addition for the demo progress bar. Elapsed and total ticks
+    // of the open playback; false while no stream is open or its length is unknown.
+    bool getPlaybackPosition(int* elapsedTicks, int* totalTicks) const;
+
+    // [CHOSEN, not recovered] OpenBF2 additions for demo seeking. rewindPlayback reopens the packet
+    // stream at its start and keeps the spectator rig, the header and the scanned range;
+    // isSeeking is true while GameClient::update fast-forwards to seekTargetTick.
+    bool rewindPlayback();
+    bool isSeeking() const;
+
+    // [CHOSEN, not recovered] OpenBF2 additions for demo checkpoints. The playback position is the
+    // count of packet-stream bytes consumed after the header plus the frame-header state;
+    // restoreStreamPosition reopens the stream and reads up to that count again (the stream is
+    // compressed, so it cannot seek). nextFrameIsInitialState reads the next frame header when
+    // none is pending (handling special packets as internalReadData does) and tells whether that
+    // frame is an initial-state one (tick -1).
+    struct StreamPosition
+    {
+        // The decompressor at this point; null when the file cannot report its position, and then
+        // the restore reads the stream again up to `bytes`.
+        std::shared_ptr<io::ZReaderSnapshot> decompressor;
+        unsigned long long bytes;
+        int  frameTick;
+        int  frameSize;
+        bool frameHeaderPending;
+        bool endOfStream;
+        bool playbackTickSynced;
+    };
+    StreamPosition getStreamPosition() const;
+    bool restoreStreamPosition(const StreamPosition& position);
+    bool nextFrameIsInitialState();
+
     // the 0x88 record. Names without a comment are [INFERRED] from their only writer.
     // demo.cpp reads renderMode, demoConfig and byte84 by these exact names.
     /* +0x00 */ bool         renderMode;          // [IDB name] the init-success flag, despite it
@@ -117,7 +150,18 @@ public:
     /* +0x84 */ bool         byte84;              // [UNRESOLVED] - see beginMainLoop/endMainLoop
     /* +0x85 */ bool         playbackPlaying;     // [IDB name]
 
+    // [CHOSEN, not recovered] OpenBF2 additions after the shipped record, for the progress bar.
+    // The first and last timed ticks of the playback file, -1 until scanPlaybackTickRange finds them.
+    int progressFirstTick;
+    int progressLastTick;
+    // [CHOSEN, not recovered] the world tick a seek fast-forwards to; -1 when no seek runs.
+    int seekTargetTick;
+    // [CHOSEN, not recovered] packet-stream bytes consumed after the header (see StreamPosition).
+    unsigned long long playbackStreamBytes;
+
 private:
+    void scanPlaybackTickRange(const std::string& path);      // [CHOSEN, not recovered]
+
     DemoRecorder(const DemoRecorder&);                        // not in the binary; not generated
     DemoRecorder& operator=(const DemoRecorder&);
 };

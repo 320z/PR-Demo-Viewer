@@ -352,6 +352,24 @@ void SquadManager::sendSquadManagerState(int connectionId)
     }
 }
 
+// [CHOSEN, not recovered] OpenBF2 addition for demo checkpoints - sendSquadManagerState's events,
+// same tests and order, collected instead of sent.
+void SquadManager::collectSquadManagerStateEvents(std::vector<GameEvent*>& out)
+{
+    for (int squadId = 0; squadId < 10; ++squadId)
+    {
+        for (int team = 1; team <= 2; ++team)
+        {
+            Squad* const squad = getSquad(team, squadId);
+            if (squad->getSquadName() != kSquadNames[squadId])
+                out.push_back(new ChangeSquadNameEvent(
+                    team, squadId, squad->m_leaderPlayerId, squad->getSquadName()));
+            if (squad->getIsPrivate())
+                out.push_back(new SetPrivateSquadEvent(team, squadId, squad->getIsPrivate()));
+        }
+    }
+}
+
 //  / PE 0x45E150. The interface is the concrete Squad's offset-zero base, so
 // this is a typed tail forwarder with no pointer adjustment on either shipped port.
 ISquadInfo* SquadManager::getSquadInfo(int teamId, int squadId)

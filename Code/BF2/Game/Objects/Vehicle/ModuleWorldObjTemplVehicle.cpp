@@ -195,6 +195,14 @@ struct VehicleTemplateConsoleAccess
     {
         value->m_trackTurnSpeed = speed;
     }
+    // audio.newStyleAudio - ELF ConsoleClass100 (executor 0x87922A0, gate CID_EngineTemplate):
+    // the byte at +0x670, the first of the engine sound block, which EngineSound copies at
+    // construction to pick the new-style rpm/load mixing.
+    static bool getNewStyleAudio(EngineTemplate* value) { return value->m_engineSound.m_byte00 != 0; }
+    static void setNewStyleAudio(EngineTemplate* value, bool on)
+    {
+        value->m_engineSound.m_byte00 = static_cast<unsigned char>(on ? 1 : 0);
+    }
 };
 
 namespace {
@@ -208,6 +216,15 @@ const char* const kObjTemplVehicleConsoleTag = "world.objTemplVehicle";
 EngineTemplate* activeEngine()
 {
     return static_cast<EngineTemplate*>(getActiveTemplate(CID_EngineTemplate));
+}
+
+bool objTemplGetNewStyleAudio()
+{
+    return VehicleTemplateConsoleAccess::getNewStyleAudio(activeEngine());
+}
+void objTemplSetNewStyleAudio(bool on)
+{
+    VehicleTemplateConsoleAccess::setNewStyleAudio(activeEngine(), on);
 }
 
 float objTemplGetGearUp()
@@ -301,6 +318,9 @@ BF2_CONSOLE_PROPERTY(propRotAxis, int, activeEngine(), setPropRotAxis, getPropRo
 // The rotateUV executor (PE 0x57C48F) reads or writes the spring's flag byte directly.
 BF2_CONSOLE_FIELD(rotateUV, bool, activeSpring(), m_rotateUV, kObjTemplVehicleConsoleTag)
 BF2_CONSOLE_FIELD(fixAxisSpring, bool, activeSpring(), m_fixAxisSpring, kObjTemplVehicleConsoleTag)
+BF2_CONSOLE_PROPERTY_FN_NAMED("audio.newStyleAudio", bool, activeEngine() != 0,
+                              objTemplGetNewStyleAudio(), objTemplSetNewStyleAudio,
+                              kObjTemplVehicleConsoleTag)
 
 // The gear block - the three named dwords of the six-dword gap between the two
 // OverTimeDistributions (EngineTemplate.h +0x3C8/+0x3CC/+0x3D0, names proven by the engine

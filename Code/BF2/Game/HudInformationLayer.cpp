@@ -7,6 +7,7 @@
 #include "../Core/SmartItf.h"
 #include "../Core/Ids.h"
 #include "../Menu/BF2HudManager.h"
+#include "../Menu/Ref2System.h"           // [CHOSEN, not recovered] the HUD pointer for demo seeking
 #include "../Menu/Bf2MenuMapNode.h"
 #include "../Menu/HudAmmo.h"
 #include "../Menu/HudVehicleInformation.h"
@@ -42,6 +43,9 @@
 #include "../Menu/HudBlinker.h"
 #include "../Menu/HudColors.h"
 #include "GameServer/ServerSettings.h"
+#include "DemoRecorder/DemoTimeline.h"   // [CHOSEN, not recovered] the demo bar's markers
+#include "DemoRecorder/DemoSpectatorCamera.h"   // [CHOSEN, not recovered] demoCameraSmoothing
+#include <vector>
 #include <cstring>
 #include <cwchar>
 #include <cstddef>
@@ -650,7 +654,7 @@ void HudInformationLayer::update(float dt)
             && !hudManager->getVehicleInformation()->m_vehicleIconShow;
     }
     m_state.MapFullSizeAndSpawnShow = m_state.MapFullSize && m_state.SpawnShow;
-    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* player = hud::hudViewPlayer();               // [CHOSEN, not recovered] demo first person
     if (hudManager->getMap()) {
         m_state.MapFullSize = hudManager->getMap()->m_field68c;
         m_state.MapMinSize = hudManager->getMap()->m_field68d;
@@ -794,6 +798,18 @@ void HudInformationLayer::update(float dt)
         if (!m_state.DemoShow) m_state.DemoShow = true;
         m_state.MapMinSize = false;
         m_state.SpawnInfoShow = false;
+        // [CHOSEN, not recovered] Retail never shows the map in a demo (activateHud, which raises
+        // MapShow, runs on the local player's spawn). The map is drawn for the player the demo
+        // camera follows (Bf2MenuMapNode's mapViewPlayer); the free camera has none.
+        // The rig keeps the last followed id in the free camera; the mode says who is followed.
+        const int followedId = client->getIsDemoFreeFlying() ? -1 : client->getCurrentDemoPlayerId();
+        // With the free camera the map is the spectator map, shown while the round has players.
+        // The cinematic view hides it, the small map and the big one alike.
+        const bool mapPlayer = !demoCinematicView() && (followedId != -1
+            ? world::playerManager->getPlayerFromId(followedId) != 0
+            : world::playerManager->getNumberOfPlayers() > 0);
+        m_state.MapShow = mapPlayer;
+        m_state.MapBorderShow = mapPlayer;
         updateWideString(&m_state.TimeToSpawnString, L"");
         updateWideString(&m_state.DemoPausePlayString, hudManager->getLocalizedString(game->getSimulationRate()
             ? "HUD_HUD_DEMO_PAUSE" : "HUD_HUD_DEMO_PLAY").c_str());
@@ -815,11 +831,597 @@ void HudInformationLayer::update(float dt)
                 name = followed->getName().c_str();
         }
         updateString(&m_state.DemoPlayerNameString, name);
+        // [CHOSEN, not recovered] the cinematic view shows no followed player's name either
+        if (demoCinematicView())
+            m_state.DemoPlayerNameShow = false;
+        updateDemoProgress(client);                        // [CHOSEN, not recovered]
         return;
     }
     m_state.DemoPlayerNameShow = false;
     m_state.DemoShow = false;
     updateString(&m_state.DemoPlayerNameString, "");
+    updateDemoProgress(0);                                 // [CHOSEN, not recovered]
+}
+
+namespace {
+// [CHOSEN, not recovered] "m:ss", or "h:mm:ss" from one hour on, for the demo progress bar.
+// Ticks are the 30 Hz world tick.
+void formatDemoTime(char* out, std::size_t size, int ticks)
+{
+    const int seconds = ticks / 30;
+    if (seconds >= 3600)
+        std::snprintf(out, size, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
+    else
+        std::snprintf(out, size, "%d:%02d", seconds / 60, seconds % 60);
+}
+
+// [CHOSEN, not recovered] The full-width bar in HUD coordinates (800x600): a panel along the
+// bottom, the controls on top, then five lanes over one track. The HUD binds a node's position to
+// an absolute int, so the x of everything that moves is computed here, from the layout the bar's
+// HUD script is written from (DemoProgressBarLayout.h).
+const int demoTrackX = demoBar::trackX;
+const int demoTrackWidth = HudInformationLayer::demoTimelinePixels;
+const int demoPlayheadWidth = demoBar::playheadW;
+// The lanes' band: where the hover line shows and a click seeks.
+const int demoLanesTop = demoBar::clickArea.y;
+const int demoLanesBottom = demoBar::clickArea.y + demoBar::clickArea.h;
+const int demoBarSlack = demoBar::clickSlack;
+// The time label over the hover line, and the HUD's width it stays inside.
+const int demoHoverWidth = demoBar::tipW;
+const int demoHudWidth = demoBar::hudWidth;
+
+// The lanes, top to bottom: captures, vehicles lost, the match's deaths, then the followed
+// player's deaths and kills. demoBar::laneBands has their HUD y bands.
+enum DemoRow { DemoRow_Flags, DemoRow_Vehicles, DemoRow_Deaths, DemoRow_FollowedDeaths,
+               DemoRow_FollowedKills, DemoRow_None };
+static_assert(DemoRow_None == demoBar::Lane_Count, "one band per lane");
+// A click snapped to one of the followed player's kills or deaths seeks this far before it, so
+// what led to it plays.
+const int demoMarkerLeadTicks = 90;
+// The followed player's kills and deaths catch the pointer this many pixels either side.
+const int demoSnapReach = 2;
+
+DemoRow demoRowAt(float y)
+{
+    for (int row = 0; row < DemoRow_None; ++row)
+        if (y >= demoBar::laneBands[row][0] && y < demoBar::laneBands[row][1])
+            return static_cast<DemoRow>(row);
+    return DemoRow_None;
+}
+
+// The track pixel (0..767) of a tick: where its marker stands.
+int demoPixelOf(int tick, int total)
+{
+    const int pixels = HudInformationLayer::demoTimelinePixels;
+    int pixel = total > 0 ? static_cast<int>(static_cast<long long>(tick) * pixels / total) : 0;
+    if (pixel < 0) pixel = 0;
+    if (pixel > pixels - 1) pixel = pixels - 1;
+    return pixel;
+}
+// The captures and the followed player's marks are 3 px wide, centred on their pixel; the match's
+// deaths and the vehicles lost are one pixel each.
+const int demoFlagPoleOffset = demoBar::markW / 2;
+const int demoIconCentreOffset = demoBar::markW / 2;
+// The pointer finds the marks this many pixels either side of it.
+const int demoIconReach = 2;
+const int demoLineReach = 1;
+
+// Team 1 warm, team 2 cool, anything else near white (demoBar::teamColors).
+const float* demoTeamColor(int team)
+{
+    return demoBar::teamColors[team == 1 || team == 2 ? team : 0];
+}
+
+// The HUD pointer in the scripts' top-left coordinates (it is centred: 0,0 is the screen centre).
+bool demoPointerPosition(float* x, float* y)
+{
+    if (!hudManager || !hudManager->getSystem())
+        return false;
+    menu::Ref2System* const system = hudManager->getSystem();
+    const float* const pointer = system->getPointerPosition();
+    *x = pointer[0] + static_cast<float>(system->getWidth()) * 0.5f;
+    *y = pointer[1] + static_cast<float>(system->getHeight()) * 0.5f;
+    return true;
+}
+
+std::wstring demoTimeText(int ticks)
+{
+    char text[16];
+    formatDemoTime(text, sizeof(text), ticks);
+    return toWideString(std::string(text));
+}
+
+std::wstring demoTeamName(int team)
+{
+    if (gameLogic && (team == 1 || team == 2)) {
+        const std::string& name = gameLogic->getTeamName(team);
+        if (!name.empty())
+            return hudManager->getLocalizedString("HUD_TEAMNAME_" + name);
+    }
+    wchar_t text[16];
+    std::swprintf(text, 16, L"Time %d", team);
+    return text;
+}
+
+// A weapon's or vehicle's HUD name, as the kill messages show it; the template's name without one.
+std::wstring demoHudName(unsigned int templateId)
+{
+    world::IObjectTemplate* const objectTemplate =
+        templateId ? world::objectTemplateManager->getTemplate(templateId) : 0;
+    if (!objectTemplate)
+        return std::wstring();
+    std::string name;
+    if (world::IObjectTemplateComponent* const weapon =
+            objectTemplate->queryComponent(world::IID_IWeaponHudCompTemplate))
+        name = static_cast<world::WeaponHudCompTemplate*>(weapon)->getHudName();
+    else if (world::IObjectTemplateComponent* const vehicle =
+                 objectTemplate->queryComponent(world::IID_IVehicleHudCompTemplate))
+        name = static_cast<world::VehicleHudCompTemplate*>(vehicle)->getHudName();
+    if (name.empty())
+        name = objectTemplate->getName();
+    return toWideString(name);
+}
+
+// The kill event that goes with a death (same victim, half a second apart at most), or null.
+const DemoTimelineEvent* demoKillFor(const std::vector<DemoTimelineEvent>& events,
+                                     const DemoTimelineEvent& death)
+{
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        const DemoTimelineEvent& event = events[i];
+        if (event.kind == DemoTimelineEvent::Kill && event.otherId == death.playerId
+            && event.otherName == death.playerName && std::abs(event.tick - death.tick) <= 15)
+            return &event;
+    }
+    return 0;
+}
+
+bool demoIsFollowed(int id, const std::string& name, int followedId, const std::string& followedName)
+{
+    return followedId >= 0 && id == followedId && name == followedName;
+}
+
+// One line of the description under the hover line: a centred text (a capture, a vehicle), or a
+// death, "<time> <killer>", a generic weapon icon (the skull when nobody killed the victim) and
+// "<victim> (<team>)".
+struct DemoDescLine
+{
+    DemoDescLine() : killer(false) {}
+    std::wstring text;
+    std::wstring left;
+    std::wstring right;
+    bool killer;
+};
+
+std::wstring demoNameWithTeam(const std::wstring& name, int team)
+{
+    return name + L" (" + demoTeamName(team) + L")";
+}
+
+// A death: kill is its kill event (null when nobody killed the victim).
+DemoDescLine demoKillLine(int tick, const DemoTimelineEvent* kill, const std::string& victim, int victimTeam)
+{
+    DemoDescLine line;
+    line.left = demoTimeText(tick);
+    if (kill && kill->playerId >= 0 && kill->playerId != kill->otherId) {
+        line.left += L" " + toWideString(kill->playerName);
+        line.killer = true;
+    }
+    line.right = demoNameWithTeam(toWideString(victim), victimTeam);
+    return line;
+}
+
+bool demoIsFollowedKill(const DemoTimelineEvent& event, int followedId, const std::string& followedName)
+{
+    return event.kind == DemoTimelineEvent::Kill && event.playerId != event.otherId
+        && demoIsFollowed(event.playerId, event.playerName, followedId, followedName);
+}
+
+bool demoIsFollowedDeath(const DemoTimelineEvent& event, int followedId, const std::string& followedName)
+{
+    return event.kind == DemoTimelineEvent::Death
+        && demoIsFollowed(event.playerId, event.playerName, followedId, followedName);
+}
+}
+
+// [CHOSEN, not recovered] OpenBF2 addition: the bar position under the HUD pointer, clamped to the
+// track; false when the pointer is outside the clickable band.
+bool demoProgressFractionAtPointer(float* fraction)
+{
+    if (!hudManager || !hudManager->getSystem())
+        return false;
+    // The pointer is in centred coordinates (0,0 is the screen centre); the bar is in the HUD
+    // scripts' top-left ones.
+    menu::Ref2System* const system = hudManager->getSystem();
+    const float* const pointer = system->getPointerPosition();
+    const float x = pointer[0] + static_cast<float>(system->getWidth()) * 0.5f;
+    const float y = pointer[1] + static_cast<float>(system->getHeight()) * 0.5f;
+    if (y < demoLanesTop || y >= demoLanesBottom
+        || x < demoTrackX - demoBarSlack || x > demoTrackX + demoTrackWidth + demoBarSlack)
+        return false;
+    float value = (x - demoTrackX) / static_cast<float>(demoTrackWidth);
+    if (value < 0.0f) value = 0.0f;
+    if (value > 1.0f) value = 1.0f;
+    *fraction = value;
+    return true;
+}
+
+bool demoHudPointerRaw(float* x, float* y)
+{
+    if (!hudManager || !hudManager->getSystem())
+        return false;
+    const float* const pointer = hudManager->getSystem()->getPointerPosition();
+    *x = pointer[0];
+    *y = pointer[1];
+    return true;
+}
+
+void setDemoHudPointerRaw(float x, float y)
+{
+    if (!hudManager || !hudManager->getSystem())
+        return;
+    float* const pointer = hudManager->getSystem()->getPointerPosition();
+    pointer[0] = x;
+    pointer[1] = y;
+}
+
+// [CHOSEN, not recovered] OpenBF2 addition: feeds the demo progress bar. A null client, or a demo
+// whose length is unknown, hides it.
+void HudInformationLayer::updateDemoProgress(IGameClient* client)
+{
+    // [CHOSEN, not recovered] The cinematic view (DemoCinematicView) hides the chat list - chat,
+    // kill and team-kill lines. The HUD's own parts hide on the variable in their show conditions,
+    // which the demo viewer's HUD content adds to the game's HUD apart from the sights
+    // (Menu/DemoViewerHud.cpp). The camera smoothing buttons mark the chosen level.
+    const bool cinematic = client && demoCinematicView();
+    m_demoCinematicView = cinematic;
+    applyDemoCinematicNametags(cinematic);                 // the 3D tags too
+    m_state.ChatListShow = !cinematic;
+    for (int i = 0; i < demoSmoothButtons; ++i)
+        m_demoCamSmoothSel[i] = client && demoCameraSmoothing() == i;
+    m_demoCamRollMode = client && demoCameraRollMode();
+
+    int elapsed = 0;
+    int total = 0;
+    int seekTarget = 0;
+    // The timeline pass when a demo opens shows only its own text: its seeks go to the end and back.
+    const bool preparing = client && DemoTimeline::get().preparing();
+    const bool seeking = client && client->getDemoSeekTarget(&seekTarget);
+    // The game's own localised "Loading", for the timeline pass and a seek alike.
+    std::wstring seekText;
+    if (preparing || seeking)
+        seekText = hudManager->getLocalizedString("HUD_NEWMAPLOADING") + L"...";
+    updateWideString(&m_demoSeekString, seekText.c_str());
+    if (!client || !client->getDemoPlaybackPosition(&elapsed, &total)) {
+        m_demoProgressShow = false;
+        m_demoProgress = 0.0f;
+        m_demoProgressMarkerX = demoTrackX - demoPlayheadWidth / 2;
+        updateString(&m_demoElapsedString, "");
+        updateString(&m_demoTotalString, "");
+        updateString(&m_demoTimeString, "");
+        updateDemoTimeline(0, 0);
+        updateDemoMarkerHover(0);
+        m_demoHoverShow = false;
+        m_demoPausedShow = m_demoPlayingShow = false;
+        for (int i = 0; i < demoSpeedCount; ++i)
+            m_demoSpeedSel[i] = false;
+        m_demoTicketsShow = false;
+        return;
+    }
+    // Each team's tickets (shown with the bar, below); a seek's "Loading..." takes their place.
+    world::IScoreManager* const scores = static_cast<world::IScoreManager*>(world::scoreManager);
+    for (int team = 1; team <= 2; ++team) {
+        std::wstring tickets;
+        if (scores && scores->getTeamScore(team)) {
+            wchar_t number[16];
+            std::swprintf(number, 16, L" %d", scores->getTeamScore(team)->m_tickets);
+            tickets = demoTeamName(team) + number;
+        }
+        updateWideString(&m_demoTicketsString[team - 1], tickets.c_str());
+    }
+    updateDemoTimeline(client, total);
+    // The pointer over the lanes, while the demo controls rose (Q) frees it: the hover line, the
+    // description and where a click goes.
+    updateDemoMarkerHover(m_state.DemoRecInterfaceShow && !seeking && !preparing && total > 0 ? total : 0);
+
+    // The time label: the seek target while a seek runs, else the time under the hover line.
+    bool label = false;
+    int labelTick = 0;
+    int labelX = demoTrackX;
+    if (!preparing && total > 0) {
+        if (seeking) {
+            labelTick = seekTarget < 0 ? 0 : (seekTarget > total ? total : seekTarget);
+            labelX = demoTrackX + demoPixelOf(labelTick, total);
+            label = true;
+        } else if (m_demoHoverLineShow) {
+            labelTick = m_demoHoverTick;
+            labelX = m_demoHoverLineX;
+            label = true;
+        }
+    }
+    if (label) {
+        char text[16];
+        formatDemoTime(text, sizeof(text), labelTick);
+        updateString(&m_demoHoverString, text);
+        int x = labelX - demoHoverWidth / 2;
+        if (x < 0) x = 0;
+        if (x > demoHudWidth - demoHoverWidth) x = demoHudWidth - demoHoverWidth;
+        m_demoHoverX = x;
+    }
+    m_demoHoverShow = label;
+
+    // [CHOSEN] The bar shows only with the demo controls rose (Q)
+    // open, or while a seek runs (its "Loading..." frame); not during the timeline pass.
+    m_demoProgressShow = !preparing && (m_state.DemoRecInterfaceShow || seeking);
+    m_demoTicketsShow = m_demoProgressShow && !seeking;
+    // While a seek runs the bar shows its target: a rewound stream reads as the start until its
+    // first packet syncs the clock, and the seek's one drawn frame would show that.
+    if (seeking)
+        elapsed = seekTarget < 0 ? 0 : (seekTarget > total ? total : seekTarget);
+    m_demoProgress = total > 0 ? static_cast<float>(elapsed) / static_cast<float>(total) : 1.0f;
+    m_demoProgressMarkerX = demoTrackX - demoPlayheadWidth / 2
+                          + static_cast<int>(m_demoProgress * demoTrackWidth + 0.5f);
+    char text[16];
+    formatDemoTime(text, sizeof(text), elapsed);
+    updateString(&m_demoElapsedString, text);
+    char totalText[16];
+    formatDemoTime(totalText, sizeof(totalText), total);
+    updateString(&m_demoTotalString, totalText);
+    char both[40];
+    std::snprintf(both, sizeof(both), "%s / %s", text, totalText);
+    updateString(&m_demoTimeString, both);
+
+    // The play state picks the pause or the play icon; the speed buttons mark the chosen speed,
+    // which a pause keeps.
+    const int rate = game ? game->getSimulationRate() : 100;
+    m_demoPausedShow = rate == 0;
+    m_demoPlayingShow = rate != 0;
+    const int speed = rate > 0 ? rate : demoPlaybackSpeed();
+    for (int i = 0; i < demoSpeedCount; ++i)
+        m_demoSpeedSel[i] = speed == demoBar::speedRates[i];
+}
+
+// [CHOSEN, not recovered] Rebuilds the marker columns when the timeline, the demo's length or the
+// followed player changes. A null client clears them.
+void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
+{
+    const DemoTimeline& timeline = DemoTimeline::get();
+    int followedId = -1;
+    std::string followedName;
+    if (client && !client->getIsDemoFreeFlying() && client->getCurrentDemoPlayerId() >= 0) {
+        if (world::IPlayer* const followed =
+                world::playerManager->getPlayerFromId(client->getCurrentDemoPlayerId())) {
+            followedId = followed->getId();
+            followedName = followed->getName();
+        }
+    }
+    const unsigned int version = client ? timeline.version() : 0xFFFFFFFEu;
+    if (version == m_demoTimelineVersion && total == m_demoTimelineTotal
+        && followedId == m_demoTimelineFollowed && followedName == m_demoTimelineFollowedName)
+        return;
+    m_demoTimelineVersion = version;
+    m_demoTimelineTotal = total;
+    m_demoTimelineFollowed = followedId;
+    m_demoTimelineFollowedName = followedName;
+
+    for (int i = 0; i < demoFlagSlots; ++i) m_demoFlagShow[i] = false;
+    for (int i = 0; i < demoTimelinePixels; ++i) m_demoDeathLineShow[i] = false;
+    for (int i = 0; i < demoVehicleSlots; ++i) m_demoVehicleShow[i] = false;
+    for (int i = 0; i < demoPlayerSlots; ++i) m_demoKillShow[i] = m_demoDeathShow[i] = false;
+    // Deaths per track pixel and team (1, 2, other): the pixel's line takes the colour of the
+    // team that lost most players there.
+    int deathsByTeam[demoTimelinePixels][3];
+    for (int i = 0; i < demoTimelinePixels; ++i)
+        deathsByTeam[i][0] = deathsByTeam[i][1] = deathsByTeam[i][2] = 0;
+
+    // Each marker takes the next node of its pool; one already standing on the same pixel with
+    // the same look is not repeated (the description under the pointer lists every event). A
+    // pool that runs out drops the rest.
+    int flags = 0, vehicles = 0, kills = 0, deaths = 0;
+    int lastFlagPixel = -1, lastFlagTeam = -1;
+    int lastVehiclePixel = -1, lastVehicleTeam = -1;
+    int lastKillPixel = -1, lastDeathPixel = -1;
+    const std::vector<DemoTimelineEvent>& events = timeline.events();
+    if (client && total > 0) {
+        for (std::size_t e = 0; e < events.size(); ++e) {
+            const DemoTimelineEvent& event = events[e];
+            const int pixel = demoPixelOf(event.tick, total);
+            switch (event.kind) {
+            case DemoTimelineEvent::Capture: {
+                // Only completed captures: a neutralised point is not marked.
+                if (flags == demoFlagSlots || (pixel == lastFlagPixel && event.team == lastFlagTeam))
+                    break;
+                lastFlagPixel = pixel; lastFlagTeam = event.team;
+                m_demoFlagShow[flags] = true;
+                m_demoFlagX[flags] = demoTrackX + pixel - demoFlagPoleOffset;
+                const float* const color = demoTeamColor(event.team);
+                for (int c = 0; c < 3; ++c)
+                    m_demoFlagColor[flags][c] = color[c];
+                ++flags;
+                break;
+            }
+            case DemoTimelineEvent::VehicleLost: {
+                if (vehicles == demoVehicleSlots
+                    || (pixel == lastVehiclePixel && event.team == lastVehicleTeam))
+                    break;
+                lastVehiclePixel = pixel; lastVehicleTeam = event.team;
+                m_demoVehicleShow[vehicles] = true;
+                m_demoVehicleX[vehicles] = demoTrackX + pixel;
+                const float* const color = demoTeamColor(event.team);
+                for (int c = 0; c < 3; ++c)
+                    m_demoVehicleColor[vehicles][c] = color[c];
+                ++vehicles;
+                break;
+            }
+            case DemoTimelineEvent::Kill:
+                if (event.playerId == event.otherId
+                    || !demoIsFollowed(event.playerId, event.playerName, followedId, followedName)
+                    || kills == demoPlayerSlots || pixel == lastKillPixel)
+                    break;
+                lastKillPixel = pixel;
+                m_demoKillShow[kills] = true;
+                m_demoKillX[kills] = demoTrackX + pixel - demoIconCentreOffset;
+                ++kills;
+                break;
+            case DemoTimelineEvent::Death:
+                ++deathsByTeam[pixel][event.team == 1 || event.team == 2 ? event.team : 0];
+                if (!demoIsFollowed(event.playerId, event.playerName, followedId, followedName)
+                    || deaths == demoPlayerSlots || pixel == lastDeathPixel)
+                    break;
+                lastDeathPixel = pixel;
+                m_demoDeathShow[deaths] = true;
+                m_demoDeathX[deaths] = demoTrackX + pixel - demoIconCentreOffset;
+                ++deaths;
+                break;
+            default:
+                break;
+            }
+        }
+        for (int i = 0; i < demoTimelinePixels; ++i) {
+            const int* const count = deathsByTeam[i];
+            if (count[0] + count[1] + count[2] == 0)
+                continue;
+            int team = 0;
+            if (count[1] >= count[0] && count[1] >= count[2]) team = 1;
+            if (count[2] > count[1] && count[2] >= count[0]) team = 2;
+            m_demoDeathLineShow[i] = true;
+            const float* const color = demoTeamColor(team);
+            for (int c = 0; c < 3; ++c)
+                m_demoDeathLineColor[i][c] = color[c];
+        }
+    }
+}
+
+// [CHOSEN, not recovered] While Q frees the pointer over the lanes (total > 0): the hover line (on
+// the followed player's nearest kill or death within demoSnapReach pixels, else under the
+// pointer), the time it stands for, the description of what lies under it and, when snapped, the
+// click's target. total == 0 clears them.
+// The description has one line per event: the events of the lane under the
+// pointer on its nearest marker's pixel, or, when snapped, the followed player's kills and deaths
+// on the snapped pixel.
+void HudInformationLayer::updateDemoMarkerHover(int total)
+{
+    m_demoMarkerShow = false;
+    m_demoMarkerSeekTick = -1;
+    m_demoHoverLineShow = false;
+    m_demoHoverTick = 0;
+    std::vector<DemoDescLine> lines;
+    float x = 0.0f;
+    float y = 0.0f;
+    if (total > 0 && demoPointerPosition(&x, &y) && y >= demoLanesTop && y < demoLanesBottom
+        && x >= demoTrackX - demoBarSlack && x <= demoTrackX + demoTrackWidth + demoBarSlack) {
+        int pointerPixel = static_cast<int>(x) - demoTrackX;
+        if (pointerPixel < 0) pointerPixel = 0;
+        if (pointerPixel > demoTrackWidth - 1) pointerPixel = demoTrackWidth - 1;
+        const std::vector<DemoTimelineEvent>& events = DemoTimeline::get().events();
+        const int followedId = m_demoTimelineFollowed;
+        const std::string& followedName = m_demoTimelineFollowedName;
+
+        // The followed player's nearest kill or death within reach takes the line (the earlier
+        // one on a tie).
+        const DemoTimelineEvent* snapped = 0;
+        int snappedDistance = demoSnapReach + 1;
+        for (std::size_t e = 0; followedId >= 0 && e < events.size(); ++e) {
+            const DemoTimelineEvent& event = events[e];
+            if (!demoIsFollowedKill(event, followedId, followedName)
+                && !demoIsFollowedDeath(event, followedId, followedName))
+                continue;
+            const int distance = std::abs(demoPixelOf(event.tick, total) - pointerPixel);
+            if (distance < snappedDistance) {
+                snapped = &event;
+                snappedDistance = distance;
+            }
+        }
+
+        if (snapped) {
+            const int pixel = demoPixelOf(snapped->tick, total);
+            m_demoHoverLineX = demoTrackX + pixel;
+            m_demoHoverTick = snapped->tick;
+            m_demoMarkerSeekTick = snapped->tick > demoMarkerLeadTicks ? snapped->tick - demoMarkerLeadTicks : 0;
+            for (std::size_t e = 0; e < events.size(); ++e) {
+                const DemoTimelineEvent& event = events[e];
+                if (demoPixelOf(event.tick, total) != pixel)
+                    continue;
+                if (demoIsFollowedKill(event, followedId, followedName))
+                    lines.push_back(demoKillLine(event.tick, &event, event.otherName, event.team));
+                else if (demoIsFollowedDeath(event, followedId, followedName))
+                    lines.push_back(demoKillLine(event.tick, demoKillFor(events, event), event.playerName,
+                                                 event.team));
+            }
+        } else {
+            m_demoHoverLineX = demoTrackX + pointerPixel;
+            float fraction = (x - demoTrackX) / static_cast<float>(demoTrackWidth);
+            if (fraction < 0.0f) fraction = 0.0f;
+            if (fraction > 1.0f) fraction = 1.0f;
+            m_demoHoverTick = static_cast<int>(fraction * total + 0.5f);
+            // The lane under the pointer: its kind of event and how far its marks reach.
+            const DemoRow row = demoRowAt(y);
+            int kind = -1;
+            int reach = demoLineReach;
+            if (row == DemoRow_Flags) { kind = DemoTimelineEvent::Capture; reach = demoIconReach; }
+            else if (row == DemoRow_Vehicles) kind = DemoTimelineEvent::VehicleLost;
+            else if (row == DemoRow_Deaths) kind = DemoTimelineEvent::Death;
+            // Its nearest marker within reach (the earlier one on a tie), then every event on
+            // that marker's pixel.
+            int nearest = -1;
+            int nearestDistance = reach + 1;
+            for (std::size_t e = 0; kind >= 0 && e < events.size(); ++e) {
+                if (events[e].kind != kind)
+                    continue;
+                const int pixel = demoPixelOf(events[e].tick, total);
+                const int distance = std::abs(pixel - pointerPixel);
+                if (distance < nearestDistance) {
+                    nearest = pixel;
+                    nearestDistance = distance;
+                }
+            }
+            for (std::size_t e = 0; nearest >= 0 && e < events.size(); ++e) {
+                const DemoTimelineEvent& event = events[e];
+                if (event.kind != kind || demoPixelOf(event.tick, total) != nearest)
+                    continue;
+                if (kind == DemoTimelineEvent::Death) {
+                    lines.push_back(demoKillLine(event.tick, demoKillFor(events, event), event.playerName,
+                                                 event.team));
+                    continue;
+                }
+                DemoDescLine line;
+                std::wstring name;
+                if (kind == DemoTimelineEvent::Capture) {
+                    name = hudManager->getLocalizedString(event.label);
+                } else {
+                    name = demoHudName(event.templateId);
+                    if (name.empty()) name = L"?";
+                }
+                line.text = demoTimeText(event.tick) + L" " + demoNameWithTeam(name, event.team);
+                lines.push_back(line);
+            }
+        }
+        m_demoHoverLineShow = true;
+    }
+
+    // The lines bottom up, the earliest event on top; more than demoDescLines keep the first
+    // demoDescLines - 1 and say how many more at the bottom.
+    const int count = static_cast<int>(lines.size());
+    const int used = count > demoDescLines ? demoDescLines : count;
+    const int listed = count > demoDescLines ? demoDescLines - 1 : count;
+    for (int slot = 0; slot < demoDescLines; ++slot) {
+        m_demoDescBoxShow[slot] = used == slot + 1;
+        const int index = used - 1 - slot;
+        DemoDescLine line;
+        if (index >= 0 && index < listed) {
+            line = lines[index];
+        } else if (index >= listed && index < used) {
+            wchar_t more[16];
+            std::swprintf(more, 16, L"+%d", count - listed);
+            line.text = more;
+        }
+        const bool kill = index >= 0 && index < listed && line.text.empty();
+        updateWideString(&m_demoDescText[slot], line.text.c_str());
+        updateWideString(&m_demoDescLeft[slot], line.left.c_str());
+        updateWideString(&m_demoDescRight[slot], line.right.c_str());
+        m_demoDescWeaponShow[slot] = kill && line.killer;
+        m_demoDescSkullShow[slot] = kill && !line.killer;
+    }
+    m_demoMarkerShow = used > 0;
 }
 
 
@@ -914,6 +1516,58 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     m_state.DemoPlayerNameString = emptyString;
     m_state.DemoPausePlayString = emptyWideString;
     m_state.DemoCameraString = emptyWideString;
+    // [CHOSEN, not recovered] the demo progress bar's variables.
+    m_demoProgressShow = false;
+    m_demoProgress = 0.0f;
+    m_demoElapsedString = emptyString;
+    m_demoTotalString = emptyString;
+    m_demoProgressMarkerX = 0;
+    m_demoHoverShow = false;
+    m_demoHoverString = emptyString;
+    m_demoHoverX = 0;
+    m_demoSeekString = emptyWideString;
+    m_demoTimeString = emptyString;
+    m_demoHoverLineShow = false;
+    m_demoHoverLineX = 0;
+    m_demoHoverTick = 0;
+    m_demoPausedShow = false;
+    m_demoPlayingShow = false;
+    for (int i = 0; i < demoSpeedCount; ++i)
+        m_demoSpeedSel[i] = false;
+    for (int i = 0; i < demoFlagSlots; ++i) {
+        m_demoFlagShow[i] = false;
+        m_demoFlagX[i] = 0;
+        for (int c = 0; c < 3; ++c) m_demoFlagColor[i][c] = 1.0f;
+    }
+    for (int i = 0; i < demoTimelinePixels; ++i) {
+        m_demoDeathLineShow[i] = false;
+        for (int c = 0; c < 3; ++c) m_demoDeathLineColor[i][c] = 1.0f;
+    }
+    for (int i = 0; i < demoVehicleSlots; ++i) {
+        m_demoVehicleShow[i] = false;
+        m_demoVehicleX[i] = 0;
+        for (int c = 0; c < 3; ++c) m_demoVehicleColor[i][c] = 1.0f;
+    }
+    for (int i = 0; i < demoPlayerSlots; ++i) {
+        m_demoKillShow[i] = m_demoDeathShow[i] = false;
+        m_demoKillX[i] = m_demoDeathX[i] = 0;
+    }
+    m_demoMarkerShow = false;
+    for (int i = 0; i < demoDescLines; ++i) {
+        m_demoDescBoxShow[i] = false;
+        m_demoDescText[i] = m_demoDescLeft[i] = m_demoDescRight[i] = emptyWideString;
+        m_demoDescWeaponShow[i] = m_demoDescSkullShow[i] = false;
+    }
+    m_demoTicketsShow = false;
+    m_demoCinematicView = false;
+    m_demoCamRollMode = false;
+    for (int i = 0; i < demoSmoothButtons; ++i)
+        m_demoCamSmoothSel[i] = false;
+    m_demoTicketsString[0] = m_demoTicketsString[1] = emptyWideString;
+    m_demoMarkerSeekTick = -1;
+    m_demoTimelineVersion = 0xFFFFFFFFu;
+    m_demoTimelineTotal = -1;
+    m_demoTimelineFollowed = -2;
     m_state.MembersShow = false;
     m_state.KitsShow = false;
     m_state.EnemyTicketsShow = true;
@@ -1113,6 +1767,66 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     registerString("DemoPlayerNameString", &m_state.DemoPlayerNameString);
     registerWideString("DemoPausePlayString", &m_state.DemoPausePlayString);
     registerWideString("DemoCameraString", &m_state.DemoCameraString);
+    // [CHOSEN, not recovered] the demo progress bar's variables; BF2.exe registers none of them.
+    registerBool("DemoProgressShow", &m_demoProgressShow);
+    registerFloat("DemoProgress", &m_demoProgress);
+    registerString("DemoElapsedString", &m_demoElapsedString);
+    registerString("DemoTotalString", &m_demoTotalString);
+    registerInt("DemoProgressMarkerX", &m_demoProgressMarkerX);
+    registerBool("DemoHoverShow", &m_demoHoverShow);
+    registerString("DemoHoverString", &m_demoHoverString);
+    registerInt("DemoHoverX", &m_demoHoverX);
+    registerWideString("DemoSeekString", &m_demoSeekString);
+    registerString("DemoTimeString", &m_demoTimeString);
+    registerBool("DemoHoverLineShow", &m_demoHoverLineShow);
+    registerInt("DemoHoverLineX", &m_demoHoverLineX);
+    registerBool("DemoPausedShow", &m_demoPausedShow);
+    registerBool("DemoPlayingShow", &m_demoPlayingShow);
+    for (int i = 0; i < demoSpeedCount; ++i)
+        registerBool(formatString("DemoSpeed%iSel", i), &m_demoSpeedSel[i]);
+    // [CHOSEN, not recovered] the bar's markers
+    for (int i = 0; i < demoFlagSlots; ++i) {
+        registerBool(formatString("DemoFlag%iShow", i), &m_demoFlagShow[i]);
+        registerInt(formatString("DemoFlag%iX", i), &m_demoFlagX[i]);
+        registerFloat(formatString("DemoFlag%iR", i), &m_demoFlagColor[i][0]);
+        registerFloat(formatString("DemoFlag%iG", i), &m_demoFlagColor[i][1]);
+        registerFloat(formatString("DemoFlag%iB", i), &m_demoFlagColor[i][2]);
+    }
+    for (int i = 0; i < demoVehicleSlots; ++i) {
+        registerBool(formatString("DemoVehicle%iShow", i), &m_demoVehicleShow[i]);
+        registerInt(formatString("DemoVehicle%iX", i), &m_demoVehicleX[i]);
+        registerFloat(formatString("DemoVehicle%iR", i), &m_demoVehicleColor[i][0]);
+        registerFloat(formatString("DemoVehicle%iG", i), &m_demoVehicleColor[i][1]);
+        registerFloat(formatString("DemoVehicle%iB", i), &m_demoVehicleColor[i][2]);
+    }
+    for (int i = 0; i < demoTimelinePixels; ++i) {
+        registerBool(formatString("DemoDeathLine%iShow", i), &m_demoDeathLineShow[i]);
+        registerFloat(formatString("DemoDeathLine%iR", i), &m_demoDeathLineColor[i][0]);
+        registerFloat(formatString("DemoDeathLine%iG", i), &m_demoDeathLineColor[i][1]);
+        registerFloat(formatString("DemoDeathLine%iB", i), &m_demoDeathLineColor[i][2]);
+    }
+    for (int i = 0; i < demoPlayerSlots; ++i) {
+        registerBool(formatString("DemoKill%iShow", i), &m_demoKillShow[i]);
+        registerInt(formatString("DemoKill%iX", i), &m_demoKillX[i]);
+        registerBool(formatString("DemoDeath%iShow", i), &m_demoDeathShow[i]);
+        registerInt(formatString("DemoDeath%iX", i), &m_demoDeathX[i]);
+    }
+    registerBool("DemoMarkerShow", &m_demoMarkerShow);
+    for (int i = 0; i < demoDescLines; ++i) {
+        registerBool(formatString("DemoMarkerBox%iShow", i), &m_demoDescBoxShow[i]);
+        registerWideString(formatString("DemoMarkerLine%iText", i), &m_demoDescText[i]);
+        registerWideString(formatString("DemoMarkerLine%iLeft", i), &m_demoDescLeft[i]);
+        registerWideString(formatString("DemoMarkerLine%iRight", i), &m_demoDescRight[i]);
+        registerBool(formatString("DemoMarkerLine%iWeaponShow", i), &m_demoDescWeaponShow[i]);
+        registerBool(formatString("DemoMarkerLine%iSkullShow", i), &m_demoDescSkullShow[i]);
+    }
+    registerBool("DemoTicketsShow", &m_demoTicketsShow);
+    registerBool("DemoCinematicView", &m_demoCinematicView);
+    registerBool("DemoCamRollMode", &m_demoCamRollMode);
+    for (int i = 0; i < demoSmoothButtons; ++i)
+        registerBool(formatString("DemoCamSmooth%iSel", i), &m_demoCamSmoothSel[i]);
+    registerWideString("DemoTeam1TicketsString", &m_demoTicketsString[0]);
+    registerWideString("DemoTeam2TicketsString", &m_demoTicketsString[1]);
     registerBool("SquadOptionsShow", &m_state.SquadOptionsShow);
     registerBool("JoinOptionShow", &m_state.JoinOptionShow);
     registerBool("LeaveOptionShow", &m_state.LeaveOptionShow);
@@ -1456,6 +2170,20 @@ HudInformationLayer::~HudInformationLayer()
     if (m_state.DemoPlayerNameString != emptyString) delete[] m_state.DemoPlayerNameString;
     if (m_state.DemoPausePlayString != emptyWideString) delete[] m_state.DemoPausePlayString;
     if (m_state.DemoCameraString != emptyWideString) delete[] m_state.DemoCameraString;
+    // [CHOSEN, not recovered] updateString allocates with operator new.
+    if (m_demoElapsedString != emptyString) ::operator delete(const_cast<char*>(m_demoElapsedString));
+    if (m_demoTotalString != emptyString) ::operator delete(const_cast<char*>(m_demoTotalString));
+    if (m_demoHoverString != emptyString) ::operator delete(const_cast<char*>(m_demoHoverString));
+    if (m_demoSeekString != emptyWideString) ::operator delete(const_cast<wchar_t*>(m_demoSeekString));
+    if (m_demoTimeString != emptyString) ::operator delete(const_cast<char*>(m_demoTimeString));
+    for (int i = 0; i < demoDescLines; ++i) {
+        if (m_demoDescText[i] != emptyWideString) ::operator delete(const_cast<wchar_t*>(m_demoDescText[i]));
+        if (m_demoDescLeft[i] != emptyWideString) ::operator delete(const_cast<wchar_t*>(m_demoDescLeft[i]));
+        if (m_demoDescRight[i] != emptyWideString) ::operator delete(const_cast<wchar_t*>(m_demoDescRight[i]));
+    }
+    for (int i = 0; i < 2; ++i)
+        if (m_demoTicketsString[i] != emptyWideString)
+            ::operator delete(const_cast<wchar_t*>(m_demoTicketsString[i]));
     // PE omits +0x53C RoundRestartString and +0x584 ServerPortString.
     // Preserve those omissions. WeakPtr and native maps now destroy in member order.
 }

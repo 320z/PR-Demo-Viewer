@@ -12,6 +12,7 @@
 namespace dice {
 namespace hfe {
 class ServerConnection;
+struct DemoCheckpointObjectAccess;   // [CHOSEN, not recovered] demo checkpoints read the join fields
 class ServerGameLogic;
 namespace world {
 
@@ -72,6 +73,7 @@ public:
     // clientSendDatabase's zipline create arm passes m_endPoint in CreateObjectEvent's rotation
     // slot (ELF 0x808AADF reads +0x170; PE 0x54C7E0 reads +0x190 - the same member, both ports).
     friend class ::dice::hfe::ServerConnection;
+    friend struct ::dice::hfe::DemoCheckpointObjectAccess;   // [CHOSEN] the same fields, for checkpoints
 
 protected:
     // layout +0x138..+0x18F, every value from the 429-byte constructor read in full. Total size 400

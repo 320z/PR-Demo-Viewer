@@ -73,7 +73,7 @@ void HudVehicleInformation::assignString(wchar_t*& destination, const wchar_t* s
 
 void HudVehicleInformation::refreshVehicle()
 {
-    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* player = hudViewPlayer();
     if (player && player->getVehicle()) {
         world::IObject* defaultVehicle = player->getDefaultVehicle();
         if (player->getVehicle() != defaultVehicle) setupVehicle(player->getVehicle());
@@ -82,7 +82,7 @@ void HudVehicleInformation::refreshVehicle()
 
 bool HudVehicleInformation::canSelectWeapon(bool checkVehicle)
 {
-    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* player = hudViewPlayer();
     if (!player) return false;
     world::IObject* vehicle = player->getVehicle();
     if (!vehicle || (game && game->isPlayingDemo())) return false;
@@ -111,7 +111,7 @@ void HudVehicleInformation::handleEvent(EventCategory category, unsigned int id,
                                        EventNode* node, void* data)
 {
     if (category == ECGameLogic) {
-        world::playerManager->getLocalHumanPlayer(); // Discarded read occurs for every id.
+        hudViewPlayer(); // Discarded read occurs for every id.
         if (id == 5) {
             refreshVehicle();
             m_field020 = true;
@@ -130,7 +130,7 @@ void HudVehicleInformation::handleEvent(EventCategory category, unsigned int id,
 // guards are retail and are preserved.
 void HudVehicleInformation::handleHudEvent(unsigned int id, EventNode*, void* data)
 {
-    world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* const local = hudViewPlayer();
     switch (id) {
     case 2:                                                 // ECHudHEHudStateChanged
         applyHudState(hudManager->getMode());
@@ -190,7 +190,7 @@ void HudVehicleInformation::handleHudEvent(unsigned int id, EventNode*, void* da
 // 11, and the kill payload's first int for 8.
 void HudVehicleInformation::handleGameEvent(unsigned int id, EventNode*, void* data)
 {
-    world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* const local = hudViewPlayer();
     switch (id) {
     case 6: {                                               // ServerGameLogic::spawnPlayer
         world::IPlayer* const player = static_cast<world::IPlayer*>(data);
@@ -273,7 +273,7 @@ void HudVehicleInformation::handleGameEvent(unsigned int id, EventNode*, void* d
 // component's +0x5C: a true answer skips the refresh, which is why its polarity looks inverted here.
 void HudVehicleInformation::applyHudState(int mode)
 {
-    world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* const local = hudViewPlayer();
     if (mode == 15) {                                        // the commander board keeps its state
         reset(true);
         return;
@@ -297,7 +297,7 @@ void HudVehicleInformation::updateHudMode()
 {
     if (hudManager->isCommanderShown() && hudManager->isCommanderMode(hudManager->getMode()))
         return;
-    world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* const local = hudViewPlayer();
     if (local) {
         m_field170 = 1;
         m_killedState = false;
@@ -319,7 +319,7 @@ void HudVehicleInformation::updateHudMode()
 // Selects the vehicle GUI index. Some exit paths clear it while others retain its previous value.
 void HudVehicleInformation::updateGuiIndex()
 {
-    world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* const local = hudViewPlayer();
     bool zeroOnExit = true;
 
     if (m_field170 != 0 && local && local->getIsAlive() && local->getVehicle()) {
@@ -368,7 +368,7 @@ void HudVehicleInformation::updateGuiIndex()
 // Updates the local player's post-processing state.
 bool HudVehicleInformation::updatePostProcessing()
 {
-    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* player = hudViewPlayer();
     if (!player) return false;
     world::IObject* object = hudManager->getPlayerKit(player);
     world::IObject* defaultVehicle = player->getDefaultVehicle();
@@ -394,7 +394,22 @@ bool HudVehicleInformation::updatePostProcessing()
 
 void HudVehicleInformation::update(float dt)
 {
-    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* player = hudViewPlayer();
+    // [CHOSEN, not recovered] During a demo the shown player changes without the spawn and
+    // enter-vehicle events that rebuild this HUD for the local player (switching players, or a
+    // remote player changing vehicles), so a change of player or vehicle rebuilds it here: the
+    // HUD mode and gui index, or a reset when nobody is shown. The pointers are only compared.
+    if (game && game->isPlayingDemo()) {
+        static world::IPlayer* s_shownPlayer = 0;
+        static world::IObject* s_shownVehicle = 0;
+        world::IObject* const vehicle = player ? player->getVehicle() : 0;
+        if (player != s_shownPlayer || vehicle != s_shownVehicle) {
+            s_shownPlayer = player;
+            s_shownVehicle = vehicle;
+            if (player) updateHudMode();
+            else reset(false);
+        }
+    }
     updateLayout();
     if (player) {
         if (player->getIsAlive() && !hudManager->isPlayerAlive(player)) {
@@ -476,6 +491,12 @@ void HudVehicleInformation::update(float dt)
             m_guiIndex = m_field0b0;
             m_crossHairMode = 0;
         }
+    }
+    // [CHOSEN, not recovered] A demo shows only what it recorded: stamina (sprint and vehicle) is
+    // owner-only network state, which a demo recorded as a spectator never has.
+    if (game && game->isPlayingDemo() && player && player != world::playerManager->getLocalHumanPlayer()) {
+        m_playerStaminaShow = false;
+        m_vehicleStaminaShow = false;
     }
 }
 
@@ -676,7 +697,7 @@ int HudVehicleInformation::getGuiIndex() { return m_guiIndex; }
 
 void HudVehicleInformation::setMouseLook(bool active)
 {
-    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* player = hudViewPlayer();
     if (!player || !player->getCamera() || !player->getCamera()->getToggleMouseLook())
         return;
     if (active) {
@@ -705,7 +726,7 @@ void HudVehicleInformation::setMouseLook(bool active)
 // Updates proximity indicators for nearby medics, mechanics and ammunition sources.
 void HudVehicleInformation::updateProximity(float)
 {
-    world::IPlayer* const player = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* const player = hudViewPlayer();
     if (!player) return;
 
     bool changed = false;
@@ -732,7 +753,7 @@ void HudVehicleInformation::updateProximity(float)
 
 void HudVehicleInformation::setCloseToMedic(bool close)
 {
-    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* player = hudViewPlayer();
     if (player) {
         world::Kit* kit = hudManager->getPlayerKit(player);
         if (kit) {
@@ -747,7 +768,7 @@ void HudVehicleInformation::setCloseToMedic(bool close)
 
 void HudVehicleInformation::setCloseToRepair(bool close)
 {
-    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* player = hudViewPlayer();
     if (player) {
         world::Kit* kit = hudManager->getPlayerKit(player);
         if (kit) {
@@ -762,7 +783,7 @@ void HudVehicleInformation::setCloseToRepair(bool close)
 
 void HudVehicleInformation::setCloseToAmmo(bool close)
 {
-    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    world::IPlayer* player = hudViewPlayer();
     if (player) {
         world::Kit* kit = hudManager->getPlayerKit(player);
         if (kit) {

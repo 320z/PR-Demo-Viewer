@@ -5,6 +5,7 @@
 #include "FileManager.h"
 
 #include "ZipArchive.h"             // the concrete archive - mountArchive/unmountArchive cast to it
+#include "../Stream/MemStream.h"    // built-in files open as memory streams
 
 #include "../../Core/Debug.h"
 #include "../../Core/StringUtil.h"
@@ -18,6 +19,8 @@
 #include <unistd.h>
 #endif
 
+#include <cstring>
+#include <map>
 #include <string>
 
 namespace dice {
@@ -28,6 +31,60 @@ namespace hfe {
 namespace io {
 
 typedef std::vector<IArchive*>::const_iterator ArcIter;
+
+namespace {
+
+// [CHOSEN, not recovered] The built-in files (see addBuiltInFile in the header), by their key: the
+// name in lower case, with '/' between its parts and none at the start.
+std::string builtInFileKey(const std::string& name)
+{
+    std::string key;
+    key.reserve(name.size());
+    for (std::string::size_type i = 0; i < name.size(); ++i) {
+        char c = name[i];
+        if (c == '\\')
+            c = '/';
+        if (c == '/' && (key.empty() || key[key.size() - 1] == '/'))
+            continue;
+        key += (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+    return key;
+}
+
+std::map<std::string, std::string>& builtInFiles()
+{
+    static std::map<std::string, std::string> files;
+    return files;
+}
+
+const std::string* findBuiltInFile(const std::string& name)
+{
+    std::map<std::string, std::string>& files = builtInFiles();
+    if (files.empty())
+        return 0;
+    const std::map<std::string, std::string>::const_iterator it = files.find(builtInFileKey(name));
+    return it != files.end() ? &it->second : 0;
+}
+
+// A built-in file as a stream of its own copy of the bytes, or null when there is none of that name.
+IStream* openBuiltInFile(const std::string& name)
+{
+    const std::string* data = findBuiltInFile(name);
+    if (!data)
+        return 0;
+    MemStream* stream = new MemStream();
+    stream->setSize(static_cast<unsigned int>(data->size()));
+    if (!data->empty())
+        std::memcpy(stream->getPtr(), data->data(), data->size());
+    return static_cast<INonlinearStream*>(stream);
+}
+
+} // anonymous namespace
+
+void addBuiltInFile(const std::string& name, const std::string& data)
+{
+    builtInFiles()[builtInFileKey(name)] = data;
+}
 
 // [UNRESOLVED] value. addPathOverload substitutes this file-scope string when the source path fixes
 // down to a bare "/". IDA reports the global only as `filename`; the empty string is the plausible
@@ -475,7 +532,11 @@ IStream* FileManager::open(const std::string& name, IFileSystem::FileMode mode,
         if (name.find("@HOME@") == std::string::npos &&
             name.find("@ROOT@") == std::string::npos &&
             name.find("png")    == std::string::npos)
-            return 0;
+        {
+            IStream* builtIn = openBuiltInFile(path);      // [CHOSEN] 4. below
+            m_isLastFileOpenedFromArchive = builtIn != 0;
+            return builtIn;
+        }
     }
 
     // 3. loose files, one attempt per search-path entry
@@ -495,7 +556,11 @@ IStream* FileManager::open(const std::string& name, IFileSystem::FileMode mode,
         }
     }
 
-    return 0;
+    // [CHOSEN, not recovered] 4. OpenBF2's built-in files, after everything the game has (see
+    // addBuiltInFile). They count as archive content.
+    IStream* builtIn = openBuiltInFile(path);
+    m_isLastFileOpenedFromArchive = builtIn != 0;
+    return builtIn;
 }
 
 // Returns the resolved file path, or an empty string if absent. skipArchives restricts lookup to loose files.
@@ -540,6 +605,11 @@ std::string FileManager::fileExistsEx(const std::string& name, bool skipArchives
         if (m_fileSystem->fileExists(full))
             return full;
     }
+
+    // [CHOSEN, not recovered] 3. OpenBF2's built-in files, last, unless the caller asked for a loose
+    // file (see addBuiltInFile).
+    if (!skipArchives && findBuiltInFile(stripped))
+        return stripped;
 
     return getEmptyString();
 }

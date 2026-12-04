@@ -20,6 +20,7 @@
 #include "../../../../Core/System.h"
 #include "../../../../IO/Stream/IStream.h"
 #include "../../../../Scene/Object/PlayerManager.h"
+#include "../../../IGame.h"                 // [CHOSEN] demo playback test in changeViewMode
 
 namespace dice {
 namespace hfe {
@@ -284,10 +285,19 @@ int DefaultZoomComp::getCameraNr() const
     return m_currentZoom;
 }
 
+// [CHOSEN, not recovered] Demo playback: every soldier record carries the weapon's zoom
+// (SoldierNetworkable applies rec->weaponZoom for a remote occupant), and the view-mode message
+// reaching the soldier the demo is switching into first person - Camera.cpp's demo arm - is not
+// his own view change. Zeroing his zoom there left the first-person warm-up unzoomed, and the next
+// record's zoom then played the weapon's raise to the sights on screen.
 void DefaultZoomComp::changeViewMode()
 {
     if (m_currentZoom != 0 && !is1P())
+    {
+        if (game && game->isPlayingDemo())
+            return;
         changeZoom(0, false);
+    }
 }
 
 bool DefaultZoomComp::allowEffects() const
@@ -399,8 +409,9 @@ bool DefaultZoomComp::is1P() const
     IPlayer* const player = firearm()->getPlayer();
     if (!player)
         return false;
-    if (player != playerManager->getLocalHumanPlayer())
-        return false;
+    // [CHOSEN, not recovered] Retail also returned false for a player who is not the local one;
+    // hasFirstPersonView already does, except for the player a demo shows in first person, whose
+    // zoom (scope geometry, effects) then behaves as the local player's.
     return player->hasFirstPersonView();
 }
 

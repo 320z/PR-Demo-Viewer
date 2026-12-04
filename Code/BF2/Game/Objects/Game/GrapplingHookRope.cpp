@@ -91,6 +91,7 @@ GrapplingHookRope::GrapplingHookRope(const GrapplingHookRopeTemplate* objectTemp
 // /0x8177880/0x81778C0: STL members own all dynamic tail storage.
 GrapplingHookRope::~GrapplingHookRope()
 {
+    GrapplingHookRopeContainer::forgetRope(this);    // [CHOSEN, not recovered] see forgetRope
 }
 
 void GrapplingHookRope::addRef() { ++m_refCount; }
