@@ -26,8 +26,10 @@
 
 using namespace dice::hfe;
 
-// The engine global the read branch opens through. Globals.cpp is not part of this check.
+// The engine globals the read branch opens through. Globals.cpp is not part of this check.
 namespace dice { namespace hfe { namespace io { FileManager* fileManager = 0; } } }
+// No system: the rig's view then has no wall clock (DemoSpectatorCamera::getPlaybackMatrixAndFOV).
+namespace dice { namespace hfe { class System; System* g_system = 0; } }
 
 namespace {
 

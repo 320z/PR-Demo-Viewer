@@ -4,6 +4,7 @@
 
 #include "DemoViewerOverlay.h"
 
+#include "DemoSpectatorCamera.h"     // demoViewFrameHook
 #include "../DemoProgressBarLayout.h"
 #include "../IGame.h"
 #include "../IGameLogic.h"
@@ -201,6 +202,9 @@ void listSoldiers(int followedPlayerId, bool firstPerson)
         ++s_frame.soldierCount;
     }
 }
+
+// The demo camera calls the overlay through its hook, so that the camera needs nothing of this file.
+const bool s_hookInstalled = (demoViewFrameHook = &updateDemoViewerOverlay, true);
 
 } // anonymous namespace
 

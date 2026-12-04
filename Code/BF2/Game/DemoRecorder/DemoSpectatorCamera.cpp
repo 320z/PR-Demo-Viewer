@@ -3,7 +3,6 @@
 #include "DemoSpectatorCamera.h"
 
 #include "DemoRecorder.h"
-#include "DemoViewerOverlay.h"      // [CHOSEN, not recovered] the viewer's overlay and fog
 #include "../IGame.h"
 #include "../SingletonServer.h"
 #include "../Objects/IObject.h"
@@ -204,6 +203,8 @@ Quat slerp(const Quat& a, Quat b, float t)
 }
 
 } // namespace
+
+DemoViewFrameHook demoViewFrameHook = 0;
 
 int demoCameraSmoothing()
 {
@@ -546,7 +547,8 @@ void DemoSpectatorCamera::getPlaybackMatrixAndFOV(Mat4* out, float* fov, float i
         syncFirstPersonView();                                // [CHOSEN, not recovered]
         // [CHOSEN, not recovered] the cinematic camera's wall-clock step (the exact time stands
         // still while the demo is paused); a mode change is a cut.
-        const double now = g_system->getWallClockTime();
+        // No system, no wall clock (a harness): every view is then a cut.
+        const double now = g_system ? g_system->getWallClockTime() : 0.0;
         m_smoothStep = m_smoothClock >= 0.0 && now > m_smoothClock
                      ? static_cast<float>(now - m_smoothClock) : 0.0f;
         if (m_smoothStep > 0.1f)
@@ -567,8 +569,8 @@ void DemoSpectatorCamera::getPlaybackMatrixAndFOV(Mat4* out, float* fov, float i
         if (m_focusActive)                                    // [CHOSEN, not recovered]
             applyFocusTransition(now);
         // [CHOSEN, not recovered] the viewer's overlay and fog (DemoViewerOverlay.h).
-        updateDemoViewerOverlay(getCurrentPlayer() ? m_currentPlayerId : -1,
-                                m_mode == Mode_FirstPerson);
+        if (demoViewFrameHook)
+            demoViewFrameHook(getCurrentPlayer() ? m_currentPlayerId : -1, m_mode == Mode_FirstPerson);
     }
     else
     {

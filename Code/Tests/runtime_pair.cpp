@@ -6102,7 +6102,12 @@ void testObjectChildHierarchyLifecycle(Checks& checks)
 
         parent.removeChild(&child);
 
+        // [CHOSEN, not recovered] Object::removeChild first resets the root's next-to-check chain
+        // (the leading responseDirty, the second root dirty call), which retail does not: the
+        // chain also links the child's descendants, which a later destruction would free while
+        // still linked. The shipped order follows.
         checks.expect(events == std::vector<std::string>({
+                          "responseDirty",
                           "responseDirty", "addTailPhysics:setParent",
                           "child:setParent", "child:updateFlags",
                           "hierarchy:refreshGrid", "hierarchy:addGrid",
@@ -6118,7 +6123,7 @@ void testObjectChildHierarchyLifecycle(Checks& checks)
                       "removeChild calls PE physics +0x2C with null then reloads +0x114");
         checks.expect(addTailResponse.m_cacheResetCalls == 0 &&
                           removeTailResponse.m_cacheResetCalls == 1 &&
-                          rootResponse.m_dirtyCalls == 1,
+                          rootResponse.m_dirtyCalls == 2,
                       "removeChild dirties through the attached root then reloads child response");
         checks.expect(responseManager.m_addCalls == 1 &&
                           responseManager.m_removeCalls == 0 &&

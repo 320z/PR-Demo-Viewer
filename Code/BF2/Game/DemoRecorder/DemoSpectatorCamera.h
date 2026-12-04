@@ -185,6 +185,11 @@ private:
 // and the progress bar's buttons set it.
 int  demoCameraSmoothing();
 void setDemoCameraSmoothing(int level);
+// [CHOSEN, not recovered] Called each drawn frame of demo playback with the followed player (-1 for
+// none) and whether the view is that player's own. The client's demo viewer overlay installs it
+// (DemoViewerOverlay.cpp); where that file is not linked in, it stays null.
+typedef void (*DemoViewFrameHook)(int followedPlayerId, bool firstPerson);
+extern DemoViewFrameHook demoViewFrameHook;
 // [CHOSEN, not recovered] The free camera's roll mode (A and D roll instead of moving sideways):
 // demo.toggleCameraRoll and the progress bar's button switch it.
 bool demoCameraRollMode();
