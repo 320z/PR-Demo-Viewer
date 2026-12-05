@@ -137,6 +137,9 @@ BF2_CONSOLE_PROPERTY(animationFrameCount, int, activeSpriteParticle(), setAnimat
 BF2_CONSOLE_PROPERTY(animationFrameCountX, int, activeSpriteParticle(), setAnimationFrameCountX, getAnimationFrameCountX, kParticleConsoleTag)
 BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setAnimationFrameWidthRelative, spriteSetAnimationFrameWidthRelative, activeSpriteParticle() != 0, float, kParticleConsoleTag)
 BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setAnimationFrameHeightRelative, spriteSetAnimationFrameHeightRelative, activeSpriteParticle() != 0, float, kParticleConsoleTag)
+BF2_CONSOLE_PROPERTY(windSpeedAgeDistance, float, activeSpriteParticle(), setWindSpeedAgeDistance, getWindSpeedAgeDistance, kParticleConsoleTag)
+BF2_CONSOLE_PROPERTY(windAgingFactor, float, activeSpriteParticle(), setWindAgingFactor, getWindAgingFactor, kParticleConsoleTag)
+BF2_CONSOLE_PROPERTY(nearCullingEnable, bool, activeSpriteParticle(), setNearCullingEnable, getNearCullingEnable, kParticleConsoleTag)
 
 // Non-screen-aligned sprites have their own retail overloads and descriptor-tail slots.
 BF2_CONSOLE_PROPERTY(textureName, std::string, activeNsaParticle(), setTextureName, getTextureName, kParticleConsoleTag)

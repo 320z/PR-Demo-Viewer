@@ -280,6 +280,12 @@ public:
     virtual unsigned int getAnimationFrameCount() const = 0; // +0x254
     virtual void setAnimationFrameCountX(unsigned int value) = 0; // +0x258
     virtual unsigned int getAnimationFrameCountX() const = 0; // +0x25C
+    virtual void setWindSpeedAgeDistance(float value) = 0; // +0x260
+    virtual float getWindSpeedAgeDistance() const = 0; // +0x264
+    virtual void setWindAgingFactor(float value) = 0; // +0x268
+    virtual float getWindAgingFactor() const = 0; // +0x26C
+    virtual void setNearCullingEnable(bool value) = 0; // +0x270
+    virtual bool getNearCullingEnable() const = 0; // +0x274
 };
 
 // NSA authoring tail: ELF 8205760..8205E10, PE descriptor1021F5B8 slots114..147.

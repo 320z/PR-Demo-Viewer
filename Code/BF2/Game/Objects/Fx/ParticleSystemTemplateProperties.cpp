@@ -708,6 +708,41 @@ unsigned int SpriteParticleSystemTemplate::getAnimationFrameCountX() const
 }
 
 
+// ELF 82138F0..82139D0: these three only forward; unlike the others they do not refresh the derived
+// state.
+void SpriteParticleSystemTemplate::setWindSpeedAgeDistance(float value)
+{
+    if (m_impl)
+        static_cast<IParticleSystemTemplateType0*>(m_impl)->setWindSpeedAgeDistance(value);
+}
+float SpriteParticleSystemTemplate::getWindSpeedAgeDistance() const
+{
+    return static_cast<IParticleSystemTemplateType0*>(m_impl)->getWindSpeedAgeDistance();
+}
+
+
+void SpriteParticleSystemTemplate::setWindAgingFactor(float value)
+{
+    if (m_impl)
+        static_cast<IParticleSystemTemplateType0*>(m_impl)->setWindAgingFactor(value);
+}
+float SpriteParticleSystemTemplate::getWindAgingFactor() const
+{
+    return static_cast<IParticleSystemTemplateType0*>(m_impl)->getWindAgingFactor();
+}
+
+
+void SpriteParticleSystemTemplate::setNearCullingEnable(bool value)
+{
+    if (m_impl)
+        static_cast<IParticleSystemTemplateType0*>(m_impl)->setNearCullingEnable(value);
+}
+bool SpriteParticleSystemTemplate::getNearCullingEnable() const
+{
+    return static_cast<IParticleSystemTemplateType0*>(m_impl)->getNearCullingEnable();
+}
+
+
 void SpriteParticleSystemTemplate::setAnimationFrameWidthRelative(float value)
 {
     if (m_impl)
