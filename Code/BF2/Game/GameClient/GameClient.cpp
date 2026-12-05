@@ -116,6 +116,7 @@ namespace io { extern OldConsole* mainConsole; }   // PE off_978F14, the "MainCo
 namespace io { extern IBase* inputManager; }       // ds:0x8AC8CA4 - Core/Globals.cpp defines it as IBase*
 
 } // namespace hfe
+namespace anim { extern float g_demoRagDollNetWait; }   // [CHOSEN] RagDoll.cpp
 } // namespace dice
 
 // C-linkage GameSpy response builder. Local declaration avoids SDK macro/header
@@ -394,6 +395,10 @@ namespace {
 // time budget, using a running estimate of the cost of one tick.
 // The screen does not redraw during a seek, so a frame may simulate for up to a quarter second.
 const double demoSeekBudgetSeconds = 0.25;
+// [CHOSEN, not recovered] How long a dead soldier's ragdoll waits for the demo's ragdoll state
+// before it falls on its own (RagDoll.cpp, g_demoRagDollNetWait). A recorded state normally comes
+// within a few ticks of the death.
+const float demoRagDollNetWaitSeconds = 0.5f;
 const int demoSeekMaxTicksPerFrame = 10000;
 // The last ticks before the target (5 s of the recording) run the full stepWorld, so animations,
 // vehicles and effects settle; the ticks before them take stepWorldForSeek.
@@ -610,6 +615,7 @@ bool GameClient::update(int steps, float dt)
         }
         const double seekBatchStart = seeking ? g_system->getWallClockTime() : 0.0;
         world::g_demoLocalRagDolls = seeking;                                // [CHOSEN]
+        anim::g_demoRagDollNetWait = demoPlaying ? demoRagDollNetWaitSeconds : 0.0f;   // [CHOSEN]
         world::g_demoSeekEngineStarts = seeking;                             // [CHOSEN]
         if (demoPlaying)
             setDemoSeekQuietSounds(seeking);                                 // [CHOSEN]

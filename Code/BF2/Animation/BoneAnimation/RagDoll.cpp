@@ -58,6 +58,13 @@ bool RagDollObjectPredicator::predicate(hfe::world::IObject* object)
 
 namespace anim {
 
+// [CHOSEN, not recovered] Demo playback (GameClient sets it every tick): how long, in seconds of
+// game time, a client ragdoll waits for its first network state before it simulates on its own.
+// 0 waits for ever, as retail. A demo can carry no ragdoll state for a death (often one far from
+// where the demo was recorded), and the body then stood in its first pose - also when seen up
+// close later - until a seek rebuilt it.
+float g_demoRagDollNetWait = 0.0f;
+
 namespace {
 
 using hfe::Vars;
@@ -1225,6 +1232,15 @@ const Vec3& RagDoll::update(float dt)
     {
         m_position = getCenter().m_position;
         return m_position;
+    }
+
+    // [CHOSEN, not recovered] See g_demoRagDollNetWait. m_clientTimer is unused until the first
+    // network state (readCurrentState sets it), so it counts the wait here, down from 0.
+    if (m_isClient && m_firstNetState && g_demoRagDollNetWait > 0.0f)
+    {
+        m_clientTimer -= scaled;
+        if (m_clientTimer <= -g_demoRagDollNetWait)
+            setIsClient(false);                  // clears m_clientTimer too
     }
 
     bool awake;
