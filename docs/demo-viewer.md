@@ -76,8 +76,8 @@ Seeking uses checkpoints taken every minute, so a jump costs at most a minute of
 
   The map's values are taken again whenever the map sets its own. Levels 2 and 3 draw more and
   cost frame time.
-- **Line of sight** (`demo.toggleSightLine`): from the followed player's camera (his eyes on foot,
-  the seat's view in a vehicle) to the first thing it meets, or 500 m. It is drawn in his team's
+- **Line of sight** (`demo.toggleSightLine`): from the followed player's eyes (on foot, or in a
+  seat with no weapon) or from his seat's weapon, to the first thing it meets, or 500 m. It is drawn in his team's
   colour and hidden where the world is in front of it. It is not drawn in first person.
 - **Players through walls** (`demo.togglePlayersThroughWalls`): every living soldier's hidden
   parts, drawn over the world in his team's colour. The visible parts stay as they are. A

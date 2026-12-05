@@ -11,6 +11,10 @@
 #include "../Objects/IObject.h"
 #include "../Objects/IPlayer.h"
 #include "../Objects/ICameraObject.h"
+#include "../Objects/IObjectTemplate.h"
+#include "../Objects/Game/Soldier.h"
+#include "../../Core/Ids.h"
+#include "../../Scene/Object/ObjectTypes/Game/IPlayerControlObject.h"
 #include "../../Core/ClassManager.h"
 #include "../../Core/SettingsRepostitory.h"
 #include "../../Core/SmartItf.h"
@@ -141,19 +145,60 @@ void teamColor(int team, float alpha, float out[4])
     out[3] = alpha;
 }
 
-// The followed player's line of sight: from his camera (his eyes on foot, the seat's view in a
-// vehicle) along its forward row, to the first thing it meets other than his own vehicle.
+// Where the followed player looks from, and which way. On foot, or in a seat with no weapon of its
+// own (a passenger's): the soldier's own camera, turned by his look angles now
+// (Soldier::updateCameraTransformation, which the game runs only for the player whose view is
+// shown) and carried by the soldier - his eyes. In a seat with a weapon: that weapon. The player's
+// camera (IPlayer::getCamera) is no use here: away from the view it need not be kept up to date.
+bool sightOrigin(world::IPlayer* player, Vec3& from, Vec3& direction)
+{
+    world::IObject* const seat = player->getVehicle();
+    world::IObject* const own = player->getDefaultVehicle();
+    if (!seat)
+        return false;
+    world::IPlayerControlObject* const seatControl = seat == own ? 0
+        : static_cast<world::IPlayerControlObject*>(seat->queryInterface(world::IID_IPlayerControlObject));
+    world::IObject* const seatWeapon = seatControl ? seatControl->getActiveWeapon(0) : 0;
+    Mat4 view = Mat4::getIdentity();
+    if (seatWeapon)
+    {
+        view = seatWeapon->getAbsoluteTransformation();
+    }
+    else if (own && own->getTemplate() && own->getTemplate()->getClassID() == world::CID_SoldierTemplate)
+    {
+        world::Soldier* const soldier = static_cast<world::Soldier*>(own);
+        world::ICameraObject* const camera = soldier->getSoldierCamera();
+        world::IObject* const cameraObject =
+            camera ? static_cast<world::IObject*>(camera->queryInterface(world::IID_IObject)) : 0;
+        if (!cameraObject)
+            return false;
+        soldier->updateCameraTransformation();
+        view.mult(cameraObject->getRelativeTransformation(), soldier->getAbsoluteTransformation());
+    }
+    else
+    {
+        return false;
+    }
+    from.x = view.m[12];
+    from.y = view.m[13];
+    from.z = view.m[14];
+    direction.x = view.m[8];
+    direction.y = view.m[9];
+    direction.z = view.m[10];
+    return true;
+}
+
+// The followed player's line of sight: from his eyes (or his seat's weapon) to the first thing it
+// meets other than his own vehicle, or to the limit.
 void buildSightLine(world::IPlayer* player)
 {
     s_frame.sightLine = false;
     if (!player || !player->getIsAlive())
         return;
-    world::ICameraObject* const camera = player->getCamera();
-    if (!camera)
+    Vec3 from = { 0.0f, 0.0f, 0.0f };
+    Vec3 direction = { 0.0f, 0.0f, 0.0f };
+    if (!sightOrigin(player, from, direction))
         return;
-    const Mat4& view = camera->getTransformation(0.0f);
-    const Vec3 from = { view.m[12], view.m[13], view.m[14] };
-    Vec3 direction = { view.m[8], view.m[9], view.m[10] };
     const float length = std::sqrt(direction.x * direction.x + direction.y * direction.y
                                    + direction.z * direction.z);
     if (length < 0.0001f)

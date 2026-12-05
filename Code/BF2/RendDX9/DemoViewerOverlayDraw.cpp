@@ -117,6 +117,11 @@ Resources s_resources = { 0, false, 0, 0, 0, 0, 0 };
 // This frame's overlay, asked once per frame, and the soldiers' meshes noted while it drew.
 const DemoOverlayFrame* s_frame = 0;
 unsigned int s_frameOrdinal = 0xFFFFFFFFu;
+// The view the world is drawn with, taken when the frame is first asked for - while the world's
+// meshes are being sent (SkinnedMesh::draw) - in case the render view changes before the overlay.
+bool s_worldViewTaken = false;
+Mat4 s_worldViewProjection;
+Mat4 s_worldCamera;
 struct NotedMesh
 {
     geom::SkinnedMesh* mesh;
@@ -139,6 +144,13 @@ const DemoOverlayFrame* currentFrame()
     {
         s_frameOrdinal = ordinal;
         s_notedCount = 0;
+        s_worldViewTaken = false;
+        if (IRenderView* const view = rendererGetRenderViewDup())
+        {
+            s_worldViewProjection = *view->getViewProjectionMatrixPtr();
+            s_worldCamera = *view->getViewMatrixPtr();
+            s_worldViewTaken = true;
+        }
         void* const overlay = classManager
             ? classManager->getSimpleSingleton(renddx9abi::HostString(BF2_DEMO_VIEWER_OVERLAY_SINGLETON))
             : 0;
@@ -469,8 +481,8 @@ void demoOverlayDraw()
     IRenderView* const view = rendererGetRenderViewDup();
     if (!view || !ensureResources())
         return;
-    const Mat4 viewProjection = *view->getViewProjectionMatrixPtr();
-    const Mat4 camera = *view->getViewMatrixPtr();
+    const Mat4 viewProjection = s_worldViewTaken ? s_worldViewProjection : *view->getViewProjectionMatrixPtr();
+    const Mat4 camera = s_worldViewTaken ? s_worldCamera : *view->getViewMatrixPtr();
 
     float savedVertex[usedVertexRegisters * 4];
     float savedPixel[4];
