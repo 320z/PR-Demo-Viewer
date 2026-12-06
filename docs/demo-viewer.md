@@ -13,7 +13,8 @@ The branch sits on top of:
   `->` capture), with their original author.
 
 One commit then adds the viewer and the engine fixes that playing demos of mod content turned up
-(listed at the end). A second commit adds the viewing aids. Comments marked
+(listed at the end). Later commits add the viewing aids and two more fixes (ragdolls in demos,
+three particle properties). Comments marked
 `[CHOSEN, not recovered]` are OpenBF2 additions, not recovered retail behaviour.
 
 ## Opening a demo
@@ -165,7 +166,11 @@ Found while playing demos of mod content:
   - `rem` in any case;
   - recovered `hudItems.setString`/`setFloat` and `hudBuilder.setTextNodeOutLine`.
 - **Registered bindings:** the missing `GeometryTemplate`, `ObjectTemplate`, `renderer.water*` and
-  LOD-scale bindings.
+  LOD-scale bindings, and the sprite particles' `nearCullingEnable`, `windSpeedAgeDistance` and
+  `windAgingFactor` (the renderer had the values, nothing set them).
+- **Ragdolls in demos:** a client ragdoll waits for the server's first ragdoll state, and a demo
+  may carry none for a death, so the body stood in its last pose. During playback it now waits at
+  most 0.5 s, then falls on its own; a state that comes later still takes over.
 - **Networking:**
   - `BitStream::writeBits` never reads past the source field;
   - net update records carried forward in `Player`, `ScoreManager` and `SpawnGroup`;
