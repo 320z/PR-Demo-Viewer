@@ -23,6 +23,8 @@
 #if !DEDICATED
 
 #include "DemoViewerHudFiles.h"
+#include "Ref2System.h"
+#include "../Game/DemoProgressBarLayout.h"
 #include "Bf2HudBuilder.h"
 #include "Bf2ButtonNode.h"
 #include "Bf2TextNode.h"
@@ -255,11 +257,13 @@ void hideInCinematicView(Bf2HudBuilder& builder, meme::System& system, const std
 
 } // anonymous namespace
 
-void addDemoViewerHudContent(Bf2HudBuilder& builder, meme::System& system, const std::string& hudScript)
+void addDemoViewerHudContent(Bf2HudBuilder& builder, menu::Ref2System& system, const std::string& hudScript)
 {
     // The game's content has the viewer's HUD, or no place for the bar.
     if (system.findNamedObject("DemoProgress") || !system.findNamedObject(demoProgressParentNode))
         return;
+    // How far past 0 and 800 the window shows, either side (DemoProgressBarLayout.h, layoutFor).
+    demoBar::setBuiltExtra(static_cast<int>((system.getWidthForWindow() - 800.0f) * 0.5f));
     const std::vector<DemoViewerHudFile> files = demoViewerHudFiles();
     for (const DemoViewerHudFile& file : files)
         io::addBuiltInFile(file.name, file.data);

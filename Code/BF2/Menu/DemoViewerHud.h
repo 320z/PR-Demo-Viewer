@@ -10,15 +10,16 @@
 
 #include <string>
 
-namespace dice { namespace meme { class System; } }
+namespace dice { namespace hfe { namespace menu { class Ref2System; } } }
 namespace dice {
 namespace hfe {
 namespace hud {
 
 class Bf2HudBuilder;
 
-// Run right after hudScript, the game's main HUD script, has built the HUD.
-void addDemoViewerHudContent(Bf2HudBuilder& builder, meme::System& system, const std::string& hudScript);
+// Run right after hudScript, the game's main HUD script, has built the HUD. The bar is built for
+// the window system's HUD is drawn in, so it runs to that window's edges.
+void addDemoViewerHudContent(Bf2HudBuilder& builder, menu::Ref2System& system, const std::string& hudScript);
 
 } // namespace hud
 } // namespace hfe

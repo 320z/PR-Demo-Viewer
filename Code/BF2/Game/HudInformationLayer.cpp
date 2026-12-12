@@ -39,6 +39,7 @@
 #include <cstdlib>
 #include "../Core/EventManager.h"
 #include "../Core/StringUtil.h"
+#include "../IO/File/FileManager.h"   // [CHOSEN, not recovered] the demo bar's flags (fileExists)
 #include "../Sound/BfSound.h"           // g_bfSound - the ticket sounds
 #include "../Menu/HudBlinker.h"
 #include "../Menu/HudColors.h"
@@ -859,17 +860,17 @@ void formatDemoTime(char* out, std::size_t size, int ticks)
 // [CHOSEN, not recovered] The full-width bar in HUD coordinates (800x600): a panel along the
 // bottom, the controls on top, then five lanes over one track. The HUD binds a node's position to
 // an absolute int, so the x of everything that moves is computed here, from the layout the bar's
-// HUD script is written from (DemoProgressBarLayout.h).
-const int demoTrackX = demoBar::trackX;
-const int demoTrackWidth = HudInformationLayer::demoTimelinePixels;
+// HUD script is written from (DemoProgressBarLayout.h). In a wide window the track runs past the
+// 800 on both sides, by the extra the bar was built with.
+int demoTrackX() { return demoBar::layoutFor(demoBar::builtExtra()).trackX; }
+int demoTrackWidth() { return demoBar::layoutFor(demoBar::builtExtra()).trackWidth; }
 const int demoPlayheadWidth = demoBar::playheadW;
 // The lanes' band: where the hover line shows and a click seeks.
 const int demoLanesTop = demoBar::clickArea.y;
 const int demoLanesBottom = demoBar::clickArea.y + demoBar::clickArea.h;
 const int demoBarSlack = demoBar::clickSlack;
-// The time label over the hover line, and the HUD's width it stays inside.
+// The time label over the hover line; it stays inside the HUD's visible width.
 const int demoHoverWidth = demoBar::tipW;
-const int demoHudWidth = demoBar::hudWidth;
 
 // The lanes, top to bottom: captures, vehicles lost, the match's deaths, then the followed
 // player's deaths and kills. demoBar::laneBands has their HUD y bands.
@@ -890,10 +891,10 @@ DemoRow demoRowAt(float y)
     return DemoRow_None;
 }
 
-// The track pixel (0..767) of a tick: where its marker stands.
+// The track pixel (0 to the track's width - 1) of a tick: where its marker stands.
 int demoPixelOf(int tick, int total)
 {
-    const int pixels = HudInformationLayer::demoTimelinePixels;
+    const int pixels = demoTrackWidth();
     int pixel = total > 0 ? static_cast<int>(static_cast<long long>(tick) * pixels / total) : 0;
     if (pixel < 0) pixel = 0;
     if (pixel > pixels - 1) pixel = pixels - 1;
@@ -1037,9 +1038,9 @@ bool demoProgressFractionAtPointer(float* fraction)
     const float x = pointer[0] + static_cast<float>(system->getWidth()) * 0.5f;
     const float y = pointer[1] + static_cast<float>(system->getHeight()) * 0.5f;
     if (y < demoLanesTop || y >= demoLanesBottom
-        || x < demoTrackX - demoBarSlack || x > demoTrackX + demoTrackWidth + demoBarSlack)
+        || x < demoTrackX() - demoBarSlack || x > demoTrackX() + demoTrackWidth() + demoBarSlack)
         return false;
-    float value = (x - demoTrackX) / static_cast<float>(demoTrackWidth);
+    float value = (x - demoTrackX()) / static_cast<float>(demoTrackWidth());
     if (value < 0.0f) value = 0.0f;
     if (value > 1.0f) value = 1.0f;
     *fraction = value;
@@ -1099,7 +1100,7 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     if (!client || !client->getDemoPlaybackPosition(&elapsed, &total)) {
         m_demoProgressShow = false;
         m_demoProgress = 0.0f;
-        m_demoProgressMarkerX = demoTrackX - demoPlayheadWidth / 2;
+        m_demoProgressMarkerX = demoTrackX() - demoPlayheadWidth / 2;
         updateString(&m_demoElapsedString, "");
         updateString(&m_demoTotalString, "");
         updateString(&m_demoTimeString, "");
@@ -1115,12 +1116,23 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     // Each team's tickets (shown with the bar, below); a seek's "Loading..." takes their place.
     world::IScoreManager* const scores = static_cast<world::IScoreManager*>(world::scoreManager);
     for (int team = 1; team <= 2; ++team) {
+        const std::string name = gameLogic ? gameLogic->getTeamName(team) : std::string();
+        if (name != m_demoTeamFlagName[team - 1]) {
+            // The picture the scoreboard shows (HudInformationAdapter::setTeam), if the game has it.
+            m_demoTeamFlagName[team - 1] = name;
+            const std::string flag = name.empty() ? std::string()
+                : formatString("Ingame/Flags/Icons/Hud/Score/%s/scoreBoard_Flag.tga", name.c_str());
+            m_demoTeamFlagFound[team - 1] = !flag.empty() && io::fileManager
+                && io::fileManager->fileExists("Menu/HUD/Texture/" + flag);
+            updateString(&m_demoTeamFlagPath[team - 1], m_demoTeamFlagFound[team - 1] ? flag.c_str() : "");
+        }
         std::wstring tickets;
         if (scores && scores->getTeamScore(team)) {
             wchar_t number[16];
-            std::swprintf(number, 16, L" %d", scores->getTeamScore(team)->m_tickets);
-            tickets = demoTeamName(team) + number;
+            std::swprintf(number, 16, L"%d", scores->getTeamScore(team)->m_tickets);
+            tickets = m_demoTeamFlagFound[team - 1] ? std::wstring(number) : demoTeamName(team) + L" " + number;
         }
+        m_demoTeamFlagShow[team - 1] = m_demoTeamFlagFound[team - 1] && !tickets.empty();
         updateWideString(&m_demoTicketsString[team - 1], tickets.c_str());
     }
     updateDemoTimeline(client, total);
@@ -1131,11 +1143,11 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     // The time label: the seek target while a seek runs, else the time under the hover line.
     bool label = false;
     int labelTick = 0;
-    int labelX = demoTrackX;
+    int labelX = demoTrackX();
     if (!preparing && total > 0) {
         if (seeking) {
             labelTick = seekTarget < 0 ? 0 : (seekTarget > total ? total : seekTarget);
-            labelX = demoTrackX + demoPixelOf(labelTick, total);
+            labelX = demoTrackX() + demoPixelOf(labelTick, total);
             label = true;
         } else if (m_demoHoverLineShow) {
             labelTick = m_demoHoverTick;
@@ -1148,8 +1160,9 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
         formatDemoTime(text, sizeof(text), labelTick);
         updateString(&m_demoHoverString, text);
         int x = labelX - demoHoverWidth / 2;
-        if (x < 0) x = 0;
-        if (x > demoHudWidth - demoHoverWidth) x = demoHudWidth - demoHoverWidth;
+        const demoBar::Layout bar = demoBar::layoutFor(demoBar::builtExtra());
+        if (x < bar.left) x = bar.left;
+        if (x > bar.right - demoHoverWidth) x = bar.right - demoHoverWidth;
         m_demoHoverX = x;
     }
     m_demoHoverShow = label;
@@ -1163,8 +1176,8 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     if (seeking)
         elapsed = seekTarget < 0 ? 0 : (seekTarget > total ? total : seekTarget);
     m_demoProgress = total > 0 ? static_cast<float>(elapsed) / static_cast<float>(total) : 1.0f;
-    m_demoProgressMarkerX = demoTrackX - demoPlayheadWidth / 2
-                          + static_cast<int>(m_demoProgress * demoTrackWidth + 0.5f);
+    m_demoProgressMarkerX = demoTrackX() - demoPlayheadWidth / 2
+                          + static_cast<int>(m_demoProgress * demoTrackWidth() + 0.5f);
     char text[16];
     formatDemoTime(text, sizeof(text), elapsed);
     updateString(&m_demoElapsedString, text);
@@ -1200,22 +1213,24 @@ void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
         }
     }
     const unsigned int version = client ? timeline.version() : 0xFFFFFFFEu;
-    if (version == m_demoTimelineVersion && total == m_demoTimelineTotal
+    const int width = demoTrackWidth();
+    if (version == m_demoTimelineVersion && total == m_demoTimelineTotal && width == m_demoTimelineWidth
         && followedId == m_demoTimelineFollowed && followedName == m_demoTimelineFollowedName)
         return;
     m_demoTimelineVersion = version;
     m_demoTimelineTotal = total;
+    m_demoTimelineWidth = width;
     m_demoTimelineFollowed = followedId;
     m_demoTimelineFollowedName = followedName;
 
     for (int i = 0; i < demoFlagSlots; ++i) m_demoFlagShow[i] = false;
-    for (int i = 0; i < demoTimelinePixels; ++i) m_demoDeathLineShow[i] = false;
+    for (int i = 0; i < demoTimelineColumns; ++i) m_demoDeathLineShow[i] = false;
     for (int i = 0; i < demoVehicleSlots; ++i) m_demoVehicleShow[i] = false;
     for (int i = 0; i < demoPlayerSlots; ++i) m_demoKillShow[i] = m_demoDeathShow[i] = false;
     // Deaths per track pixel and team (1, 2, other): the pixel's line takes the colour of the
     // team that lost most players there.
-    int deathsByTeam[demoTimelinePixels][3];
-    for (int i = 0; i < demoTimelinePixels; ++i)
+    int deathsByTeam[demoTimelineColumns][3];
+    for (int i = 0; i < width; ++i)
         deathsByTeam[i][0] = deathsByTeam[i][1] = deathsByTeam[i][2] = 0;
 
     // Each marker takes the next node of its pool; one already standing on the same pixel with
@@ -1237,7 +1252,7 @@ void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
                     break;
                 lastFlagPixel = pixel; lastFlagTeam = event.team;
                 m_demoFlagShow[flags] = true;
-                m_demoFlagX[flags] = demoTrackX + pixel - demoFlagPoleOffset;
+                m_demoFlagX[flags] = demoTrackX() + pixel - demoFlagPoleOffset;
                 const float* const color = demoTeamColor(event.team);
                 for (int c = 0; c < 3; ++c)
                     m_demoFlagColor[flags][c] = color[c];
@@ -1250,7 +1265,7 @@ void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
                     break;
                 lastVehiclePixel = pixel; lastVehicleTeam = event.team;
                 m_demoVehicleShow[vehicles] = true;
-                m_demoVehicleX[vehicles] = demoTrackX + pixel;
+                m_demoVehicleX[vehicles] = demoTrackX() + pixel;
                 const float* const color = demoTeamColor(event.team);
                 for (int c = 0; c < 3; ++c)
                     m_demoVehicleColor[vehicles][c] = color[c];
@@ -1264,7 +1279,7 @@ void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
                     break;
                 lastKillPixel = pixel;
                 m_demoKillShow[kills] = true;
-                m_demoKillX[kills] = demoTrackX + pixel - demoIconCentreOffset;
+                m_demoKillX[kills] = demoTrackX() + pixel - demoIconCentreOffset;
                 ++kills;
                 break;
             case DemoTimelineEvent::Death:
@@ -1274,14 +1289,14 @@ void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
                     break;
                 lastDeathPixel = pixel;
                 m_demoDeathShow[deaths] = true;
-                m_demoDeathX[deaths] = demoTrackX + pixel - demoIconCentreOffset;
+                m_demoDeathX[deaths] = demoTrackX() + pixel - demoIconCentreOffset;
                 ++deaths;
                 break;
             default:
                 break;
             }
         }
-        for (int i = 0; i < demoTimelinePixels; ++i) {
+        for (int i = 0; i < width; ++i) {
             const int* const count = deathsByTeam[i];
             if (count[0] + count[1] + count[2] == 0)
                 continue;
@@ -1313,10 +1328,10 @@ void HudInformationLayer::updateDemoMarkerHover(int total)
     float x = 0.0f;
     float y = 0.0f;
     if (total > 0 && demoPointerPosition(&x, &y) && y >= demoLanesTop && y < demoLanesBottom
-        && x >= demoTrackX - demoBarSlack && x <= demoTrackX + demoTrackWidth + demoBarSlack) {
-        int pointerPixel = static_cast<int>(x) - demoTrackX;
+        && x >= demoTrackX() - demoBarSlack && x <= demoTrackX() + demoTrackWidth() + demoBarSlack) {
+        int pointerPixel = static_cast<int>(x) - demoTrackX();
         if (pointerPixel < 0) pointerPixel = 0;
-        if (pointerPixel > demoTrackWidth - 1) pointerPixel = demoTrackWidth - 1;
+        if (pointerPixel > demoTrackWidth() - 1) pointerPixel = demoTrackWidth() - 1;
         const std::vector<DemoTimelineEvent>& events = DemoTimeline::get().events();
         const int followedId = m_demoTimelineFollowed;
         const std::string& followedName = m_demoTimelineFollowedName;
@@ -1339,7 +1354,7 @@ void HudInformationLayer::updateDemoMarkerHover(int total)
 
         if (snapped) {
             const int pixel = demoPixelOf(snapped->tick, total);
-            m_demoHoverLineX = demoTrackX + pixel;
+            m_demoHoverLineX = demoTrackX() + pixel;
             m_demoHoverTick = snapped->tick;
             m_demoMarkerSeekTick = snapped->tick > demoMarkerLeadTicks ? snapped->tick - demoMarkerLeadTicks : 0;
             for (std::size_t e = 0; e < events.size(); ++e) {
@@ -1353,8 +1368,8 @@ void HudInformationLayer::updateDemoMarkerHover(int total)
                                                  event.team));
             }
         } else {
-            m_demoHoverLineX = demoTrackX + pointerPixel;
-            float fraction = (x - demoTrackX) / static_cast<float>(demoTrackWidth);
+            m_demoHoverLineX = demoTrackX() + pointerPixel;
+            float fraction = (x - demoTrackX()) / static_cast<float>(demoTrackWidth());
             if (fraction < 0.0f) fraction = 0.0f;
             if (fraction > 1.0f) fraction = 1.0f;
             m_demoHoverTick = static_cast<int>(fraction * total + 0.5f);
@@ -1544,7 +1559,7 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
         m_demoFlagX[i] = 0;
         for (int c = 0; c < 3; ++c) m_demoFlagColor[i][c] = 1.0f;
     }
-    for (int i = 0; i < demoTimelinePixels; ++i) {
+    for (int i = 0; i < demoTimelineColumns; ++i) {
         m_demoDeathLineShow[i] = false;
         for (int c = 0; c < 3; ++c) m_demoDeathLineColor[i][c] = 1.0f;
     }
@@ -1573,9 +1588,14 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     m_demoSightLine = false;
     m_demoPlayersThroughWalls = false;
     m_demoTicketsString[0] = m_demoTicketsString[1] = emptyWideString;
+    for (int i = 0; i < 2; ++i) {
+        m_demoTeamFlagPath[i] = emptyString;
+        m_demoTeamFlagFound[i] = m_demoTeamFlagShow[i] = false;
+    }
     m_demoMarkerSeekTick = -1;
     m_demoTimelineVersion = 0xFFFFFFFFu;
     m_demoTimelineTotal = -1;
+    m_demoTimelineWidth = -1;
     m_demoTimelineFollowed = -2;
     m_state.MembersShow = false;
     m_state.KitsShow = false;
@@ -1808,7 +1828,7 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
         registerFloat(formatString("DemoVehicle%iG", i), &m_demoVehicleColor[i][1]);
         registerFloat(formatString("DemoVehicle%iB", i), &m_demoVehicleColor[i][2]);
     }
-    for (int i = 0; i < demoTimelinePixels; ++i) {
+    for (int i = 0; i < demoTimelineColumns; ++i) {
         registerBool(formatString("DemoDeathLine%iShow", i), &m_demoDeathLineShow[i]);
         registerFloat(formatString("DemoDeathLine%iR", i), &m_demoDeathLineColor[i][0]);
         registerFloat(formatString("DemoDeathLine%iG", i), &m_demoDeathLineColor[i][1]);
@@ -1840,6 +1860,10 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     registerBool("DemoPlayersThroughWalls", &m_demoPlayersThroughWalls);
     registerWideString("DemoTeam1TicketsString", &m_demoTicketsString[0]);
     registerWideString("DemoTeam2TicketsString", &m_demoTicketsString[1]);
+    registerString("DemoTeam1FlagPath", &m_demoTeamFlagPath[0]);
+    registerString("DemoTeam2FlagPath", &m_demoTeamFlagPath[1]);
+    registerBool("DemoTeam1FlagShow", &m_demoTeamFlagShow[0]);
+    registerBool("DemoTeam2FlagShow", &m_demoTeamFlagShow[1]);
     registerBool("SquadOptionsShow", &m_state.SquadOptionsShow);
     registerBool("JoinOptionShow", &m_state.JoinOptionShow);
     registerBool("LeaveOptionShow", &m_state.LeaveOptionShow);
@@ -2194,9 +2218,12 @@ HudInformationLayer::~HudInformationLayer()
         if (m_demoDescLeft[i] != emptyWideString) ::operator delete(const_cast<wchar_t*>(m_demoDescLeft[i]));
         if (m_demoDescRight[i] != emptyWideString) ::operator delete(const_cast<wchar_t*>(m_demoDescRight[i]));
     }
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 2; ++i) {
         if (m_demoTicketsString[i] != emptyWideString)
             ::operator delete(const_cast<wchar_t*>(m_demoTicketsString[i]));
+        if (m_demoTeamFlagPath[i] != emptyString)
+            ::operator delete(const_cast<char*>(m_demoTeamFlagPath[i]));
+    }
     // PE omits +0x53C RoundRestartString and +0x584 ServerPortString.
     // Preserve those omissions. WeakPtr and native maps now destroy in member order.
 }

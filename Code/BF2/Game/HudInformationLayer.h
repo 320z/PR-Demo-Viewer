@@ -341,10 +341,18 @@ private:
     bool m_demoPlayingShow;
     bool m_demoSpeedSel[demoBar::speedCount];
     // [CHOSEN, not recovered] Each team's tickets on the controls'
-    // row, DemoTeam1TicketsString / DemoTeam2TicketsString ("<team> <tickets>"), shown by
-    // DemoTicketsShow (hidden while a seek runs: its "Loading..." takes their place).
+    // row, DemoTeam1TicketsString / DemoTeam2TicketsString, shown by DemoTicketsShow (hidden while
+    // a seek runs: its "Loading..." takes their place). Beside each count its team's flag:
+    // DemoTeam1FlagPath / DemoTeam2FlagPath, the scoreboard's picture for the team
+    // (HudInformationAdapter::setTeam), shown by DemoTeam1FlagShow / DemoTeam2FlagShow. The flag is
+    // looked up when the team's name changes (m_demoTeamFlagName); a team the game has no flag for
+    // shows "<team> <tickets>" instead.
     bool m_demoTicketsShow;
     const wchar_t* m_demoTicketsString[2];
+    const char* m_demoTeamFlagPath[2];
+    bool m_demoTeamFlagFound[2];
+    bool m_demoTeamFlagShow[2];
+    std::string m_demoTeamFlagName[2];
     // [CHOSEN, not recovered] DemoCinematicView, the cinematic view
     // is on (its button is marked; a mod's message nodes can hide on it), and DemoCamSmooth%iSel, the
     // cinematic camera's smoothing level i (0 = off) is the chosen one.
@@ -375,8 +383,9 @@ public:
     // or a death: DemoMarkerLine%iLeft ("<time> <killer>"), a generic weapon icon
     // (DemoMarkerLine%iWeaponShow; DemoMarkerLine%iSkullShow when nobody killed the victim) and
     // DemoMarkerLine%iRight ("<victim> (<team>)").
-    // The counts come from the bar's layout (DemoProgressBarLayout.h).
-    enum { demoTimelinePixels = demoBar::trackWidth, demoFlagSlots = demoBar::flagSlots,
+    // The counts come from the bar's layout (DemoProgressBarLayout.h); demoTimelineColumns is the
+    // widest track's, a wide window's (the bar's track uses the first demoBar::layoutFor(...).trackWidth).
+    enum { demoTimelineColumns = demoBar::maxTrackWidth, demoFlagSlots = demoBar::flagSlots,
            demoVehicleSlots = demoBar::vehicleSlots, demoPlayerSlots = demoBar::playerSlots,
            demoSpeedCount = demoBar::speedCount, demoDescLines = demoBar::descriptionLines };
     // The tick a click on the bar seeks to for the markers under the pointer (5 s before the first
@@ -387,8 +396,8 @@ private:
     bool  m_demoFlagShow[demoFlagSlots];
     int   m_demoFlagX[demoFlagSlots];
     float m_demoFlagColor[demoFlagSlots][3];
-    bool  m_demoDeathLineShow[demoTimelinePixels];
-    float m_demoDeathLineColor[demoTimelinePixels][3];
+    bool  m_demoDeathLineShow[demoTimelineColumns];
+    float m_demoDeathLineColor[demoTimelineColumns][3];
     bool  m_demoVehicleShow[demoVehicleSlots];
     int   m_demoVehicleX[demoVehicleSlots];
     float m_demoVehicleColor[demoVehicleSlots][3];
@@ -407,6 +416,7 @@ private:
     // What the columns were built from: rebuilt when one of these changes.
     unsigned int m_demoTimelineVersion;
     int   m_demoTimelineTotal;
+    int   m_demoTimelineWidth;
     int   m_demoTimelineFollowed;
     std::string m_demoTimelineFollowedName;
     void updateDemoTimeline(IGameClient* client, int total);

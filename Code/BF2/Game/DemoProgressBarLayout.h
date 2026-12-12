@@ -1,5 +1,5 @@
 // [CHOSEN, not recovered] OpenBF2's demo viewer: the progress bar's layout, in the HUD's 800x600
-// coordinates, and its counts. The bar's HUD script (Menu/DemoViewerHudFiles.cpp) places each part
+// coordinates (layoutFor moves it out to a wider window's edges), and its counts. The bar's HUD script (Menu/DemoViewerHudFiles.cpp) places each part
 // from these numbers, and HudInformationLayer uses the same ones to place what moves and to find
 // what lies under the pointer, so the two cannot drift apart.
 
@@ -22,8 +22,11 @@ const int descriptionLines = 6;
 
 const int hudWidth = 800;
 
-// The panel along the bottom, behind the rest.
+// The panel along the bottom, behind the rest. Its node reaches far past both sides: a window wider
+// than 4:3 shows the HUD past 0 and 800 (Ref2System::prepareRenderView), and the panel runs to the
+// window's edges there while the rest stays in the middle.
 const Rect panel = { 0, 454, 800, 146 };
+const Rect panelNode = { -1000, panel.y, 2800, panel.h };
 
 // The controls row: the speeds at the left, -10 s / pause / +10 s with the time after them, each
 // team's tickets at the right. The camera row below it, at the left: a movie camera icon, the
@@ -52,13 +55,21 @@ const Rect rollButton = { smoothX0 + smoothLevels * smoothW + (smoothLevels - 1)
                           24, buttonH };
 const Rect cinemaButton = { rollButton.x + rollButton.w + 4, row2Y, 24, buttonH };
 
-// Each team's tickets, the pair centred on the right-hand space; a seek's "Loading..." replaces them.
+// Each team's tickets, the pair centred on the right-hand space and mirrored about its middle:
+// team 1's count then its flag, team 2's flag then its count. The flags are the scoreboard's; a
+// team the game has no flag for shows its name before its count instead. A seek's "Loading..."
+// replaces them.
 const int rightX0 = 590;
 const int rightX1 = 794;
 const int rightMid = (rightX0 + rightX1) / 2;
 const int ticketsGap = 6;
-const Rect tickets1 = { rightX0, textY, rightMid - ticketsGap - rightX0, 14 };
-const Rect tickets2 = { rightMid + ticketsGap, textY, rightX1 - rightMid - ticketsGap, 14 };
+const int flagW = 18;
+const int flagH = 12;
+const int flagGap = 4;
+const Rect flag1 = { rightMid - ticketsGap / 2 - flagW, rowY + (buttonH - flagH) / 2, flagW, flagH };
+const Rect flag2 = { rightMid + ticketsGap / 2, flag1.y, flagW, flagH };
+const Rect tickets1 = { rightX0, textY, flag1.x - flagGap - rightX0, 14 };
+const Rect tickets2 = { flag2.x + flagW + flagGap, textY, rightX1 - (flag2.x + flagW + flagGap), 14 };
 const Rect seekText = { rightX0, textY, rightX1 - rightX0, 14 };
 // The view tools, on the camera row under the tickets and centred like them: a fog icon and the fog
 // levels (0 = the map's own fog, 3 = none), then the followed player's line of sight and the players
@@ -113,6 +124,61 @@ const int descBottomY = 436;
 const int descMid = descX + descW / 2;
 const int killIconW = 16;
 const int killIconGap = 3;
+
+// The bar in a window wider than 4:3, where the HUD shows `extra` units past each side of its 800
+// (Ref2System::prepareRenderView): it runs from edge to edge. The speeds, the camera row and the lane
+// icons move left by extra, the tickets and the view tools right by extra, -10 s / pause / +10 s, the
+// time and the description stay in the middle, and the track widens by 2 * extra - one column per
+// HUD unit. The bar is built once, with the HUD (Menu/DemoViewerHud.cpp sets the extra from the
+// window), and HudInformationLayer places what moves from the same extra.
+const int maxTrackWidth = 1600;                          // the most columns: a HUD 1632 wide (2.7:1)
+const int maxExtra = (maxTrackWidth - trackWidth) / 2;
+
+inline int& extraStorage() { static int extra = 0; return extra; }
+// The extra the bar was built with, 0 to maxExtra.
+inline int builtExtra() { return extraStorage(); }
+inline void setBuiltExtra(int extra) { extraStorage() = extra < 0 ? 0 : (extra > maxExtra ? maxExtra : extra); }
+
+inline Rect movedBy(Rect rect, int dx) { rect.x += dx; return rect; }
+
+struct Layout
+{
+    int left, right;                         // the HUD's visible x range
+    int trackX, trackWidth;
+    int laneIconX, speedX0, smoothX0, fogX0;
+    Rect cameraIcon, rollButton, cinemaButton;
+    Rect flag1, flag2, tickets1, tickets2, seekText, fogIcon, sightButton, wallsButton;
+    Rect clickArea;
+};
+
+inline Layout layoutFor(int extra)
+{
+    Layout l;
+    l.left = -extra;
+    l.right = hudWidth + extra;
+    l.trackX = trackX - extra;
+    l.trackWidth = trackWidth + 2 * extra;
+    l.laneIconX = laneIconX - extra;
+    l.speedX0 = speedX0 - extra;
+    l.smoothX0 = smoothX0 - extra;
+    l.fogX0 = fogX0 + extra;
+    l.cameraIcon = movedBy(cameraIcon, -extra);
+    l.rollButton = movedBy(rollButton, -extra);
+    l.cinemaButton = movedBy(cinemaButton, -extra);
+    l.flag1 = movedBy(flag1, extra);
+    l.flag2 = movedBy(flag2, extra);
+    l.tickets1 = movedBy(tickets1, extra);
+    l.tickets2 = movedBy(tickets2, extra);
+    l.seekText = movedBy(seekText, extra);
+    l.fogIcon = movedBy(fogIcon, extra);
+    l.sightButton = movedBy(sightButton, extra);
+    l.wallsButton = movedBy(wallsButton, extra);
+    l.clickArea.x = l.trackX - clickSlack;
+    l.clickArea.y = clickArea.y;
+    l.clickArea.w = l.trackWidth + 2 * clickSlack;
+    l.clickArea.h = clickArea.h;
+    return l;
+}
 
 // Team 1 warm, team 2 cool, anything else near white: a demo has no "friendly" side.
 const float teamColors[3][3] = { { 0.90f, 0.90f, 0.85f }, { 0.96f, 0.47f, 0.36f },

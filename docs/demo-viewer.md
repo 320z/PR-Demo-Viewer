@@ -45,10 +45,14 @@ see [HUD content](#hud-content).
 
 ## Progress bar
 
-The bar is drawn over the whole HUD at the bottom of the screen.
+The bar is drawn over the whole HUD at the bottom of the screen. In a widescreen window it runs
+to the window's edges: the lanes span the whole width, the speeds and the camera row sit at the
+left edge, the tickets and the view tools at the right edge, and -10 s / pause / +10 s and the
+time stay in the middle. The bar is built for the window the HUD is first drawn in (up to 2.7:1).
 
 - **Controls row:** the speeds (0.25x to 8x, kept across a pause), -10 s / pause / +10 s, the
-  time, and each team's tickets. A seek shows "Loading..." in place of the tickets.
+  time, and each team's tickets beside its flag (the scoreboard's; its name when the game has no
+  flag for it). A seek shows "Loading..." in place of the tickets.
 - **Camera row:** the cinematic camera's smoothing (0 = off, 1 to 3), the roll mode (A and D
   roll the free camera), and the cinematic view (hides the HUD, the maps and the 3D tags, and
   keeps the sights and the bar).

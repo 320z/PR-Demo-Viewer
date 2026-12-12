@@ -489,6 +489,8 @@ private:
 std::string demoProgressScript()
 {
     using namespace demoBar;
+    // The bar runs to the window's edges (DemoProgressBarLayout.h, layoutFor).
+    const Layout bar = layoutFor(builtExtra());
     const char* const laneTextures[Lane_Count] = { "bar_icon_flag.dds", "bar_icon_vehicle.dds",
                                                     "bar_icon_death.dds", "bar_icon_death.dds",
                                                     "bar_icon_kill.dds" };
@@ -507,42 +509,42 @@ std::string demoProgressScript()
     s.line("hudBuilder.setNodeInTime \t\t0.1");
     s.line("hudBuilder.setNodeOutTime \t\t0.1");
     s.line("hudBuilder.addNodeAlphaShowEffect");
-    s.picture("DemoProgress", "DemoBarPanel", demoBar::panel, "bar_panel.dds");
+    s.picture("DemoProgress", "DemoBarPanel", demoBar::panelNode, "bar_panel.dds");
     s.line("");
     s.line("rem The lanes and their icons.");
     for (int i = 0; i < Lane_Count; ++i) {
-        const Rect lane = { trackX, laneY[i], trackWidth, laneH };
-        const Rect laneIcon = { laneIconX, laneY[i], laneIconW, laneH };
+        const Rect lane = { bar.trackX, laneY[i], bar.trackWidth, laneH };
+        const Rect laneIcon = { bar.laneIconX, laneY[i], laneIconW, laneH };
         s.picture("DemoProgress", format("DemoBarLane%d", i), lane, "bar_solid.dds", "0.17 0.18 0.19 0.95");
         s.picture("DemoProgress", format("DemoBarLaneIcon%d", i), laneIcon, laneTextures[i],
                   std::string(laneColors[i]) + " 1");
     }
     s.line("");
     s.line("rem The match's deaths: one line per track pixel, in the colour of the team that lost most there.");
-    for (int i = 0; i < trackWidth; ++i) {
-        const Rect mark = { trackX + i, laneY[Lane_Deaths], 1, laneH };
+    for (int i = 0; i < bar.trackWidth; ++i) {
+        const Rect mark = { bar.trackX + i, laneY[Lane_Deaths], 1, laneH };
         s.picture("DemoProgress", format("DemoBarDeathLine%d", i), mark, "bar_solid.dds", none,
                   format("DemoDeathLine%dShow", i), none, format("DemoDeathLine%d", i));
     }
     s.line("");
     s.line("rem Vehicles lost, one pixel like the deaths, in the vehicle's team colour.");
     for (int i = 0; i < vehicleSlots; ++i) {
-        const Rect mark = { trackX, laneY[Lane_Vehicles], 1, laneH };
+        const Rect mark = { bar.trackX, laneY[Lane_Vehicles], 1, laneH };
         s.picture("DemoProgress", format("DemoBarVehicle%d", i), mark, "bar_solid.dds", none,
                   format("DemoVehicle%dShow", i), format("DemoVehicle%dX", i), format("DemoVehicle%d", i));
     }
     s.line("");
     s.line("rem Captures, in the capturing team's colour.");
     for (int i = 0; i < flagSlots; ++i) {
-        const Rect mark = { trackX, laneY[Lane_Flags], markW, laneH };
+        const Rect mark = { bar.trackX, laneY[Lane_Flags], markW, laneH };
         s.picture("DemoProgress", format("DemoBarFlag%d", i), mark, "bar_solid.dds", none,
                   format("DemoFlag%dShow", i), format("DemoFlag%dX", i), format("DemoFlag%d", i));
     }
     s.line("");
     s.line("rem The followed player's deaths and kills.");
     for (int i = 0; i < playerSlots; ++i) {
-        const Rect death = { trackX, laneY[Lane_FollowedDeaths], markW, laneH };
-        const Rect kill = { trackX, laneY[Lane_FollowedKills], markW, laneH };
+        const Rect death = { bar.trackX, laneY[Lane_FollowedDeaths], markW, laneH };
+        const Rect kill = { bar.trackX, laneY[Lane_FollowedKills], markW, laneH };
         s.picture("DemoProgress", format("DemoBarFollowedDeath%d", i), death, "bar_solid.dds",
                   std::string(deathRedColor) + " 1", format("DemoDeath%dShow", i), format("DemoDeath%dX", i));
         s.picture("DemoProgress", format("DemoBarFollowedKill%d", i), kill, "bar_solid.dds", light1,
@@ -550,18 +552,24 @@ std::string demoProgressScript()
     }
     s.line("");
     s.line("rem Where a click on the lanes goes (thin, dimmer), then the playhead.");
-    const Rect hoverLine = { trackX, lineTop, 1, lineH };
-    const Rect playhead = { trackX, lineTop, playheadW, lineH };
+    const Rect hoverLine = { bar.trackX, lineTop, 1, lineH };
+    const Rect playhead = { bar.trackX, lineTop, playheadW, lineH };
     s.picture("DemoProgress", "DemoBarHoverLine", hoverLine, "bar_solid.dds", std::string(lightColor) + " 0.55",
               "DemoHoverLineShow", "DemoHoverLineX");
     s.picture("DemoProgress", "DemoBarPlayhead", playhead, "bar_solid.dds", "1 1 1 1", none, "DemoProgressMarkerX");
     s.line("");
     s.line("rem The time; each team's tickets, or Loading... while a seek runs.");
     s.text("DemoProgress", "DemoBarTime", timeText, Left, none, "DemoTimeString");
-    s.text("DemoProgress", "DemoBarSeekText", seekText, Centre, none, "DemoSeekString");
+    s.text("DemoProgress", "DemoBarSeekText", bar.seekText, Centre, none, "DemoSeekString");
     s.split("DemoProgressTickets", "DemoTicketsShow");
-    s.text("DemoProgressTickets", "DemoBarTickets1", tickets1, Right, none, "DemoTeam1TicketsString", teamColor(1));
-    s.text("DemoProgressTickets", "DemoBarTickets2", tickets2, Left, none, "DemoTeam2TicketsString", teamColor(2));
+    s.text("DemoProgressTickets", "DemoBarTickets1", bar.tickets1, Right, none, "DemoTeam1TicketsString", teamColor(1));
+    s.text("DemoProgressTickets", "DemoBarTickets2", bar.tickets2, Left, none, "DemoTeam2TicketsString", teamColor(2));
+    for (int team = 1; team <= 2; ++team) {
+        // The game's own flag picture, from a path the HUD variable holds.
+        s.picture("DemoProgressTickets", format("DemoBarTeam%dFlag", team), team == 1 ? bar.flag1 : bar.flag2,
+                  "bar_solid.dds", "1 1 1 1", format("DemoTeam%dFlagShow", team));
+        s.line(format("hudBuilder.setPictureNodeVariableTexture\tDemoTeam%dFlagPath", team));
+    }
     s.line("");
 
     s.line("rem The controls, only while the demo controls (Q) free the pointer.");
@@ -580,7 +588,7 @@ std::string demoProgressScript()
     s.picture("DemoProgressControls", "DemoBarPlayIcon", pauseIconRect, "bar_play.dds", none, "DemoPausedShow");
     s.text("DemoProgressControls", "DemoBarForwardLabel", forwardLabel, Centre, "+10s");
     for (int i = 0; i < speedCount; ++i) {
-        const Rect speed = { speedX0 + i * (speedW + speedGap), rowY, speedW, buttonH };
+        const Rect speed = { bar.speedX0 + i * (speedW + speedGap), rowY, speedW, buttonH };
         const Rect label = { speed.x, textY, speedW, 14 };
         s.button("DemoProgressControls", format("DemoBarSpeed%d", i), speed, "bar_button36.dds",
                  "bar_button36_hover.dds", format("demo.setDemoSpeed %d", speedRates[i]));
@@ -589,9 +597,9 @@ std::string demoProgressScript()
         s.text("DemoProgressControls", format("DemoBarSpeedLabel%d", i), label, Centre, speedLabels[i]);
     }
     s.line("rem The cinematic camera's smoothing (0 = off), the roll mode, then the cinematic view.");
-    s.picture("DemoProgressControls", "DemoBarCameraIcon", demoBar::cameraIcon, "bar_camera.dds");
+    s.picture("DemoProgressControls", "DemoBarCameraIcon", bar.cameraIcon, "bar_camera.dds");
     for (int i = 0; i < smoothLevels; ++i) {
-        const Rect smooth = { smoothX0 + i * (smoothW + smoothGap), row2Y, smoothW, buttonH };
+        const Rect smooth = { bar.smoothX0 + i * (smoothW + smoothGap), row2Y, smoothW, buttonH };
         const Rect label = { smooth.x, text2Y, smoothW, 14 };
         s.button("DemoProgressControls", format("DemoBarCamSmooth%d", i), smooth, "bar_button18.dds",
                  "bar_button18_hover.dds", format("demo.setCameraSmoothing %d", i));
@@ -599,22 +607,22 @@ std::string demoProgressScript()
                   format("DemoCamSmooth%dSel", i));
         s.text("DemoProgressControls", format("DemoBarCamSmoothLabel%d", i), label, Centre, format("%d", i));
     }
-    const Rect rollIconRect = { rollButton.x + 5, row2Y + 4, 14, 10 };
-    const Rect cinemaIconRect = { cinemaButton.x + 5, row2Y + 4, 14, 10 };
-    s.button("DemoProgressControls", "DemoBarRoll", rollButton, "bar_button24.dds", "bar_button24_hover.dds",
+    const Rect rollIconRect = { bar.rollButton.x + 5, row2Y + 4, 14, 10 };
+    const Rect cinemaIconRect = { bar.cinemaButton.x + 5, row2Y + 4, 14, 10 };
+    s.button("DemoProgressControls", "DemoBarRoll", bar.rollButton, "bar_button24.dds", "bar_button24_hover.dds",
              "demo.toggleCameraRoll");
-    s.picture("DemoProgressControls", "DemoBarRollSel", rollButton, "bar_selected24.dds", none, "DemoCamRollMode");
+    s.picture("DemoProgressControls", "DemoBarRollSel", bar.rollButton, "bar_selected24.dds", none, "DemoCamRollMode");
     s.picture("DemoProgressControls", "DemoBarRollIcon", rollIconRect, "bar_roll.dds");
-    s.button("DemoProgressControls", "DemoBarCinema", cinemaButton, "bar_button24.dds", "bar_button24_hover.dds",
+    s.button("DemoProgressControls", "DemoBarCinema", bar.cinemaButton, "bar_button24.dds", "bar_button24_hover.dds",
              "demo.toggleCinematicView");
-    s.picture("DemoProgressControls", "DemoBarCinemaSel", cinemaButton, "bar_selected24.dds", none,
+    s.picture("DemoProgressControls", "DemoBarCinemaSel", bar.cinemaButton, "bar_selected24.dds", none,
               "DemoCinematicView");
     s.picture("DemoProgressControls", "DemoBarCinemaIcon", cinemaIconRect, "bar_cinema.dds");
     s.line("rem The view tools at the right: the map's fog (0 = the map's own, 3 = none), the followed");
     s.line("rem player's line of sight and the players through walls.");
-    s.picture("DemoProgressControls", "DemoBarFogIcon", demoBar::fogIcon, "bar_fog.dds");
+    s.picture("DemoProgressControls", "DemoBarFogIcon", bar.fogIcon, "bar_fog.dds");
     for (int i = 0; i < fogLevels; ++i) {
-        const Rect fog = { fogX0 + i * (smoothW + smoothGap), row2Y, smoothW, buttonH };
+        const Rect fog = { bar.fogX0 + i * (smoothW + smoothGap), row2Y, smoothW, buttonH };
         const Rect label = { fog.x, text2Y, smoothW, 14 };
         s.button("DemoProgressControls", format("DemoBarFog%d", i), fog, "bar_button18.dds",
                  "bar_button18_hover.dds", format("demo.setFogLevel %d", i));
@@ -622,25 +630,25 @@ std::string demoProgressScript()
                   format("DemoFog%dSel", i));
         s.text("DemoProgressControls", format("DemoBarFogLabel%d", i), label, Centre, format("%d", i));
     }
-    const Rect sightIconRect = { sightButton.x + 5, row2Y + 4, 14, 10 };
-    const Rect wallsIconRect = { wallsButton.x + 5, row2Y + 4, 14, 10 };
-    s.button("DemoProgressControls", "DemoBarSight", sightButton, "bar_button24.dds", "bar_button24_hover.dds",
+    const Rect sightIconRect = { bar.sightButton.x + 5, row2Y + 4, 14, 10 };
+    const Rect wallsIconRect = { bar.wallsButton.x + 5, row2Y + 4, 14, 10 };
+    s.button("DemoProgressControls", "DemoBarSight", bar.sightButton, "bar_button24.dds", "bar_button24_hover.dds",
              "demo.toggleSightLine");
-    s.picture("DemoProgressControls", "DemoBarSightSel", sightButton, "bar_selected24.dds", none, "DemoSightLine");
+    s.picture("DemoProgressControls", "DemoBarSightSel", bar.sightButton, "bar_selected24.dds", none, "DemoSightLine");
     s.picture("DemoProgressControls", "DemoBarSightIcon", sightIconRect, "bar_sight.dds");
-    s.button("DemoProgressControls", "DemoBarWalls", wallsButton, "bar_button24.dds", "bar_button24_hover.dds",
+    s.button("DemoProgressControls", "DemoBarWalls", bar.wallsButton, "bar_button24.dds", "bar_button24_hover.dds",
              "demo.togglePlayersThroughWalls");
-    s.picture("DemoProgressControls", "DemoBarWallsSel", wallsButton, "bar_selected24.dds", none,
+    s.picture("DemoProgressControls", "DemoBarWallsSel", bar.wallsButton, "bar_selected24.dds", none,
               "DemoPlayersThroughWalls");
     s.picture("DemoProgressControls", "DemoBarWallsIcon", wallsIconRect, "bar_walls.dds");
     s.line("rem A click on the lanes seeks where the hover line stands.");
-    s.button("DemoProgressControls", "DemoBarSeek", clickArea, none, none, "demo.seekDemoToPointer");
+    s.button("DemoProgressControls", "DemoBarSeek", bar.clickArea, none, none, "demo.seekDemoToPointer");
     s.line("");
 
     s.line("rem The time under the hover line (or the seek's target).");
     s.split("DemoProgressHover", "DemoHoverShow");
-    const Rect tipRect = { trackX, tipY, tipW, tipH };
-    const Rect tipText = { trackX, tipY - textRaise, tipW, tipH };
+    const Rect tipRect = { bar.trackX, tipY, tipW, tipH };
+    const Rect tipText = { bar.trackX, tipY - textRaise, tipW, tipH };
     s.picture("DemoProgressHover", "DemoBarHoverTip", tipRect, "bar_tip.dds", none, none, "DemoHoverX");
     s.text("DemoProgressHover", "DemoBarHoverText", tipText, Centre, none, "DemoHoverString", lightColor,
            "DemoHoverX");
