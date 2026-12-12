@@ -177,9 +177,11 @@ bool BfTransformNode::update(System* system, const NodeState* state,
     bool inside = false;
     if (state->target < 0.0f) {
         const float* pointer = system->getPointerPosition();
-        inside = !(pointer[0] < transformed.x) && !(pointer[1] < transformed.y)
-            && sumNotLess(transformed.width, transformed.x, pointer[0])
-            && sumNotLess(transformed.height, transformed.y, pointer[1]);
+        Rect area = transformed;
+        widenPointerTestArea(system, area);   // [CHOSEN, not recovered] System.h
+        inside = !(pointer[0] < area.x) && !(pointer[1] < area.y)
+            && sumNotLess(area.width, area.x, pointer[0])
+            && sumNotLess(area.height, area.y, pointer[1]);
     }
     const bool enabled = stateEnabled(state->target);
     updateNodeState(&m_transformedState, system, m_transformedChild, this,

@@ -66,13 +66,17 @@ struct ProjectionView : dx9rend::IRenderView {
 struct PaintView : ProjectionView {
     std::function<void()> onMode;
     unsigned updates=0;
+    // The scene view's viewport is the window; the HUD's width follows its aspect (600 high, never under 800).
+    float viewport[4]={0.0f,0.0f,800.0f,600.0f};
+    float expectedWidth=800.0f;
+    float* getViewport() override {trace.push_back("viewport");return viewport;}
     void setProjectionMode(unsigned mode) override {
         check(mode==1,"menu projection is orthographic");trace.push_back("mode");
         if(onMode)onMode();
     }
     void setNearPlane(float value) override {++updates;check(value==0.01f,"menu near plane");trace.push_back("set-near");}
     void setFarPlane(float value) override {++updates;check(value==1.0f,"menu far plane");trace.push_back("set-far");}
-    void setOrthoWidth(float value) override {++updates;check(value==800.0f,"menu fixed width");trace.push_back("set-width");}
+    void setOrthoWidth(float value) override {++updates;check(std::fabs(value-expectedWidth)<0.01f,"menu width follows the window");trace.push_back("set-width");}
     void setOrthoHeight(float value) override {++updates;check(value==600.0f,"menu fixed height");trace.push_back("set-height");}
     void setViewMatrix(const float* matrix) override {
         ++updates;
@@ -165,12 +169,24 @@ static void paintDispatchChecks(menu::Ref2System& root) {
     // Swapping the view during the first callback checks that subsequent calls reload it.
     first.onMode=[&]{root.m_renderView=&second;};
     trace.clear();root.beginPaint();
-    check(trace==std::vector<std::string>{"mode","set-near","set-far","set-width","set-height","get-view","matrix","set-view","drawer","begin","reset"},"paint setup preserves callback order");
+    check(trace==std::vector<std::string>{"mode","set-near","set-far","get-view","viewport","set-width","set-height","get-view","matrix","set-view","drawer","begin","reset"},"paint setup preserves callback order");
     check(renderer.selected==&second&&root.m_previousRenderView==&scene,"paint borrows previous view and selects replacement view");
     check(first.updates==0&&second.updates==5,"paint reloads the view after the projection-mode callback");
     trace.clear();root.endPaint();
     check(trace==std::vector<std::string>{"drawer","flush","end","set-view"}&&renderer.selected==&scene,"paint flushes before restoring previous view");
-    renderer.previous=nullptr;root.m_renderView=&second;
+    // A 16:9 window widens the HUD to 600*16/9; a 5:4 one keeps 800.
+    root.m_renderView=&second;
+    // The window shows the HUD from the middle out (meme::getVisibleSpan, which TransformNode's pointer test takes).
+    float spanLeft=0.0f,spanRight=0.0f;
+    scene.viewport[2]=1600.0f;scene.viewport[3]=900.0f;second.expectedWidth=1066.6667f;
+    trace.clear();root.beginPaint();root.endPaint();
+    dice::meme::getVisibleSpan(&root,spanLeft,spanRight);
+    check(std::fabs(spanLeft+533.3333f)<0.01f&&std::fabs(spanRight-533.3333f)<0.01f,"a 16:9 window shows the HUD's centred coordinates from -533 to 533");
+    scene.viewport[2]=1280.0f;scene.viewport[3]=1024.0f;second.expectedWidth=800.0f;
+    trace.clear();root.beginPaint();root.endPaint();
+    dice::meme::getVisibleSpan(&root,spanLeft,spanRight);
+    check(spanLeft==-400.0f&&spanRight==400.0f,"a 5:4 window shows the HUD's 800, -400 to 400");
+    renderer.previous=nullptr;
     trace.clear();root.beginPaint();root.endPaint();
     check(!root.m_previousRenderView&&!renderer.selected,"paint preserves a null previous view");
     root.m_renderView=nullptr;root.m_previousRenderView=nullptr;root.m_renderer=nullptr;

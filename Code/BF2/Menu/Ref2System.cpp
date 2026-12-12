@@ -364,14 +364,44 @@ float Ref2System::getTextureHeight(int handle)
     return handle ? static_cast<float>(reinterpret_cast<geom::IMemeTexture*>(handle)->getPixelHeight()) : 0.0f;
 }
 
-// repeated object reads/calls and fixed 800x600 size are intentional.
+// [CHOSEN, not recovered] The HUD's width in HUD units for the window it is drawn in: 600 high, as
+// the HUD, so its 800x600 keeps its proportions in the middle of a wider window and the space either
+// side shows what the HUD puts past 0 and 800; never under 800, so a narrower window still shows
+// all of it. Retail sets 800, which stretches the whole HUD sideways in a widescreen window. The
+// window is the scene view's viewport, which the renderer sets from the display mode; the HUD's
+// world-to-screen projection already reads the width back from the view.
+static float hudWidthForWindow(IBase* scene, IBase* hud)
+{
+    const float width = 800.0f, height = 600.0f;
+    if (!scene || scene == hud)
+        return width;
+    const float* viewport = static_cast<dx9rend::IRenderView*>(scene)->getViewport();
+    if (!(viewport[2] > 0.0f) || !(viewport[3] > 0.0f))
+        return width;
+    const float wide = height * viewport[2] / viewport[3];
+    return wide > width ? wide : width;
+}
+
+float Ref2System::getWidthForWindow()
+{
+    if (!m_renderer)
+        return 800.0f;
+    return hudWidthForWindow(static_cast<dx9rend::IRenderer*>(m_renderer)->getRenderView(), m_renderView);
+}
+
+// repeated object reads/calls and the fixed 600 height are intentional.
 void Ref2System::prepareRenderView()
 {
     static_cast<dx9rend::IRenderView*>(m_renderView)->setProjectionMode(1);
     static_cast<dx9rend::IRenderView*>(m_renderView)->setNearPlane(0.01f);
     static_cast<dx9rend::IRenderView*>(m_renderView)->setFarPlane(1.0f);
-    static_cast<dx9rend::IRenderView*>(m_renderView)->setOrthoWidth(800.0f);
+    const float hudWidth = getWidthForWindow();
+    static_cast<dx9rend::IRenderView*>(m_renderView)->setOrthoWidth(hudWidth);
     static_cast<dx9rend::IRenderView*>(m_renderView)->setOrthoHeight(600.0f);
+    // [CHOSEN, not recovered] The window shows the HUD from its middle out, hudWidth wide. The
+    // System's coordinates are centred: its bounds run from m_originX, -400 for the HUD's 800.
+    meme::setVisibleSpan(this, m_originX + 0.5f * (getWidth() - hudWidth),
+                         m_originX + 0.5f * (getWidth() + hudWidth));
     m_previousRenderView = static_cast<dx9rend::IRenderer*>(m_renderer)->getRenderView();
 }
 

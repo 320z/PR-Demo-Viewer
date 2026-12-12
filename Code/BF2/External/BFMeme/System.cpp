@@ -359,5 +359,50 @@ static_assert(sizeof(Object) == 4, "BF2 client Object prefix size");
 static_assert(sizeof(OStream) == 4, "Ref2System embeds a four-byte OStream");
 static_assert(sizeof(System) == 0x58, "System has no STL-dependent members");
 
+// [CHOSEN, not recovered] Kept outside System, whose layout is retail's (System.h).
+namespace {
+System* visibleSpanSystem = nullptr;
+float visibleSpanLeft = 0.0f, visibleSpanRight = 0.0f;
+}
+
+void setVisibleSpan(System* system, float left, float right)
+{
+    visibleSpanSystem = system;
+    visibleSpanLeft = left;
+    visibleSpanRight = right;
+}
+
+void getVisibleSpan(System* system, float& left, float& right)
+{
+    if (system && system == visibleSpanSystem) {
+        left = visibleSpanLeft;
+        right = visibleSpanRight;
+        return;
+    }
+    left = right = 0.0f;
+    if (system) {
+        const Rect* bounds = system->getBounds();
+        left = bounds->x;
+        right = bounds->x + bounds->width;
+    }
+}
+
+void widenPointerTestArea(System* system, Rect& area)
+{
+    if (!system)
+        return;
+    const Rect* bounds = system->getBounds();
+    if (area.x > bounds->x || area.x + area.width < bounds->x + bounds->width)
+        return;
+    float left, right;
+    getVisibleSpan(system, left, right);
+    if (left < area.x) {
+        area.width += area.x - left;
+        area.x = left;
+    }
+    if (right > area.x + area.width)
+        area.width = right - area.x;
+}
+
 } }
 #endif

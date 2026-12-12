@@ -138,9 +138,11 @@ bool TransformNode::update(System* system, const NodeState* state,
     bool inside = false;
     if (state->target < 0.0f) {
         const float* position = system->getPointerPosition();
-        inside = !(position[0] < transformed.x) && !(position[1] < transformed.y)
-            && sumNotLess(transformed.width, transformed.x, position[0])
-            && sumNotLess(transformed.height, transformed.y, position[1]);
+        Rect area = transformed;
+        widenPointerTestArea(system, area);   // [CHOSEN, not recovered] System.h
+        inside = !(position[0] < area.x) && !(position[1] < area.y)
+            && sumNotLess(area.width, area.x, position[0])
+            && sumNotLess(area.height, area.y, position[1]);
     }
     // Both unordered bounds comparisons and an unordered decoded parent state
     // pass their retail x87 tests. Do not replace these with >= comparisons.

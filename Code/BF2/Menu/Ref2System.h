@@ -55,6 +55,9 @@ public:
     void sizeChanged(const float* oldSize, const float* newSize) override; // +C0 7AD410
     IBase* getRenderView() { return m_renderView; } // nonvirtual7AD390, complete MOV EAX,[ECX+678];RET
     IBase* getPreviousRenderView() { return m_previousRenderView; } // nonvirtual7AD3A0, complete MOV EAX,[ECX+67C];RET
+    // [CHOSEN, not recovered] The HUD's width in HUD units for the current window, as
+    // prepareRenderView sets it: 800 in a 4:3 window or narrower, wider in a wider one.
+    float getWidthForWindow();
     void setInput(const io::GameInput& input, int user); // nonvirtual7AD360, complete320-byte copy
 
 private:

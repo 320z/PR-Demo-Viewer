@@ -4,6 +4,7 @@
 #if !DEDICATED
 #include "Ref2System.h"
 #include "../External/BFMeme/Pointer.h"
+#include "../RendMisc/IRenderView.h"
 #include "../External/BFMeme/Style.h"
 #include "../IO/Input/Input.h"
 namespace dice { namespace hfe { namespace io { extern IBase* inputDeviceManager; } } }
@@ -20,6 +21,16 @@ float centeredInputOrigin(float origin, float dimension)
         fstp result
     }
     return result;
+}
+
+// [CHOSEN, not recovered] The HUD's width on screen in HUD units. Ref2System::prepareRenderView
+// widens it past 800 in a window wider than 4:3, so the pointer can reach the window's edges, as
+// the HUD it moves over does. 800 until the HUD is first drawn.
+float visibleHudWidth(menu::Ref2System* system)
+{
+    auto* view = static_cast<dx9rend::IRenderView*>(system->getRenderView());
+    const float width = view ? view->getOrthoWidth() : 0.0f;
+    return width > 800.0f ? width : 800.0f;
 }
 
 void moveInputPointer(float* position, float x, float y, int sensitivity,
@@ -91,7 +102,10 @@ void BF2HudManager::handleGameInput(float /*delta*/, io::GameInput& input)
     int sensitivity = m_field180;
     const float y = (input.mappingFlags & 0x200000u) ? input.inputs[21] : 0.0f;
     const float x = (input.mappingFlags & 0x100000u) ? input.inputs[20] : 0.0f;
-    meme::Rect bounds = {-400.0f, -300.0f, 800.0f, 600.0f, 0.0f};
+    // [CHOSEN, not recovered] Retail's box is {-400, -300, 800, 600}: the HUD's width, which
+    // visibleHudWidth widens in a widescreen window.
+    const float hudWidth = visibleHudWidth(ref2System);
+    meme::Rect bounds = {-0.5f * hudWidth, -300.0f, hudWidth, 600.0f, 0.0f};
     // Do not cache getMode: every comparison is a separate retail virtual call.
     if (getMode() == 3 || getMode() == 4 || getMode() == 5 || getMode() == 7
             || getMode() == 8 || getMode() == 30 || getMode() == 31) {
@@ -113,7 +127,7 @@ void BF2HudManager::handleGameInput(float /*delta*/, io::GameInput& input)
     // Pointer coordinates are centred (0,0 is the screen centre), like the rose box above.
     if (getMode() == 31) {
         sensitivity = m_field180;
-        bounds.width = static_cast<float>(ref2System->getWidth());
+        bounds.width = hudWidth;
         bounds.height = static_cast<float>(ref2System->getHeight());
         bounds.x = centeredInputOrigin(0.0f, bounds.width);
         bounds.y = centeredInputOrigin(0.0f, bounds.height);

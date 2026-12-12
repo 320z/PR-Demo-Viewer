@@ -125,6 +125,16 @@ protected:
 
 // 0x82A340; exact return is unused by recovered callers, source name [INFERRED].
 void systemPrintf(System*, const char* format, ...);
+
+// [CHOSEN, not recovered] The x range of a System's coordinates that its window shows: its bounds
+// (getBounds) unless set. A window wider than the System shows more either side (Ref2System sets it
+// in a window wider than 4:3), and TransformNode's pointer test takes it. One System at a time.
+void setVisibleSpan(System* system, float left, float right);
+void getVisibleSpan(System* system, float& left, float& right);
+// [CHOSEN, not recovered] Widens a transform node's pointer test: a node spanning the System's bounds
+// also takes the pointer past either side of it where the window shows more (getVisibleSpan), so the
+// nodes under it that sit there get the pointer's events. Retail tests the node's own rectangle.
+void widenPointerTestArea(System* system, Rect& area);
 } }
 #endif
 #endif
