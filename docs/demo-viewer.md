@@ -53,9 +53,9 @@ time stay in the middle. The bar is built for the window the HUD is first drawn 
 - **Controls row:** the speeds (0.25x to 8x, kept across a pause), -10 s / pause / +10 s, the
   time, and each team's tickets beside its flag (the scoreboard's; its name when the game has no
   flag for it). A seek shows "Loading..." in place of the tickets.
-- **Camera row:** the cinematic camera's smoothing (0 = off, 1 to 3), the roll mode (A and D
-  roll the free camera), and the cinematic view (hides the HUD, the maps and the 3D tags, and
-  keeps the sights and the bar).
+- **Camera row:** the cinematic camera's smoothing (0 = off, 1 to 3; 1 at start), the roll mode
+  (A and D roll the free camera), and the cinematic view (hides the HUD, the maps and the 3D tags,
+  and keeps the sights and the bar).
 - **View tools**, on the camera row under the tickets:
   - fog levels 0 to 3;
   - the followed player's line of sight;

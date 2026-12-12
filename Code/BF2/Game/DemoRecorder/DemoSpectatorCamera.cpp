@@ -75,7 +75,8 @@ inline float clampFloat(float value, float low, float high)
 // [CHOSEN, not recovered] The cinematic camera (see the header): its level, and per level the
 // time constants (seconds) of the direction and of the position / orbit size. Each step moves
 // the view 1 - e^(-dt/tau) of the way to its target, so the pieces of a frame add up to the frame.
-int s_cameraSmoothing = 0;
+// The viewer starts at level 1, a little smoothing.
+int s_cameraSmoothing = 1;
 const int   demoSmoothLevels = 4;
 const float demoSmoothTurn[demoSmoothLevels] = { 0.0f, 0.10f, 0.25f, 0.55f };
 const float demoSmoothMove[demoSmoothLevels] = { 0.0f, 0.18f, 0.45f, 1.00f };
