@@ -184,4 +184,6 @@ Found while playing demos of mod content:
   - one compiled shader cache per mod;
   - dynamic shadow fixes;
   - the renderer's per-call trace only on request;
-  - the window's aspect kept in demos.
+  - the window's aspect kept in demos;
+  - the first-person weapon's view takes the window's aspect at start-up. It kept 4:3, so a
+    widescreen window stretched the weapon and the arms sideways.

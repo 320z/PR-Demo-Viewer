@@ -1175,6 +1175,13 @@ bool Renderer::initialize()
         IRenderView* const renderView = static_cast<IRenderView*>(view2);
         renderView->setFarPlane(farPlane);
         renderView->setFov(0.82f);
+        // [CHOSEN, not recovered] The window's aspect and viewport, as step 4 gives the main view.
+        // Retail gives them to this view only through setDisplayMode, which the first
+        // VideoOptions::apply reaches at start-up; this tree holds that resolution change, so the
+        // view kept the constructor's 4:3 and a wider window stretched the first-person weapon.
+        renderView->setAspect(invAspect);
+        renderView->setViewport(0.0f, 0.0f, static_cast<float>(b->modeWidth),
+                                static_cast<float>(b->modeHeight));
 
         ::renddx9abi::logf("Renderer::initialize: step 8 done - second RenderView 0x%08X, "
                            "far=%.4f fov=0.82rad", ::renddx9abi::addr(view2), farPlane);
