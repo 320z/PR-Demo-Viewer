@@ -30,6 +30,7 @@
 #include "MeshTemplate.h"                     // MeshBounds / meshBoundsFinalize
 #include "StaticMeshRenderer.h"               // the singleton's flags, counters and atlases
 #include "StaticMeshTemplate.h"               // the tail gate reads MeshTemplate::m_loaded
+#include "Terrain.h"                          // terrain() - the water arm's techniques and cube map
 #include "XpLightManager.h"                   // the light gather and the five colour getters
 
 #include <cmath>
@@ -810,11 +811,6 @@ StaticMeshRenderer* staticMeshRenderer()
 {
     return static_cast<StaticMeshRenderer*>(static_cast<void*>(g_StaticMeshRenderer));
 }
-
-// dword_1024B930 - the Terrain singleton.  BF2Render.cpp records that nothing recovered publishes
-// it; the water arm of the draw tests it first and is dead until a Terrain class lands.
-// [FRONTIER] dice::hfe::geom::Terrain - the class that publishes dword_1024B930
-void* const g_terrain = 0;
 
 // sub_1008DD80 - pack a Vec3 and a w into a static Vec4 and answer its address.  The shipped body
 // guards a one-time zeroing of the static with a flag bit; a zero-initialised static is that.
@@ -2555,9 +2551,11 @@ void StaticMesh::drawVanilla()
                 sun->direction[2] = sunDirection[2];
             }
 
-            if (t->m_isWater && g_terrain && m_dword26C)
+            Terrain* const ground = t->m_isWater ? terrain() : 0;                // dword_1024B930
+            if (ground && m_dword26C)
             {
-                // the water arm
+                // the water arm: lakes and pools above the sea level, drawn with the terrain's
+                // distant water techniques
                 std::memcpy(op.world.value, m_transform->m, sizeof(op.world.value));
                 std::memcpy(op.viewProjection.value,
                             dx9rend::rendererGetRenderViewDup()->getViewProjectionMatrixPtr()->m,
@@ -2570,12 +2568,9 @@ void StaticMesh::drawVanilla()
                     staticMeshStoreLightMapOffset(entry, this);
                 }
 
-                const unsigned char* const terrain = static_cast<const unsigned char*>(g_terrain);
-                dx9rend::Ra::RaShader* const nearShader =
-                    *reinterpret_cast<dx9rend::Ra::RaShader* const*>(terrain + 0x718);
-                dx9rend::Ra::RaShader* const farShader =
-                    *reinterpret_cast<dx9rend::Ra::RaShader* const*>(terrain + 0x71C);
-                const float threshold = *reinterpret_cast<const float*>(terrain + 0x70C);
+                dx9rend::Ra::RaShader* const nearShader = ground->m_waterDistantTechnique;   // +0x718
+                dx9rend::Ra::RaShader* const farShader  = ground->m_waterDistantTechnique2;  // +0x71C
+                const float threshold = ground->m_waterTechniqueMargin;                      // +0x70C
                 MeshBounds* const bounds = reinterpret_cast<MeshBounds*>(m_dword30C + 4);
                 if (bounds->dirty)
                     meshBoundsFinalize(*bounds);
@@ -2586,10 +2581,8 @@ void StaticMesh::drawVanilla()
                 // +0x6C0 object's texture, else the LightManager's cube at its +0x248.
                 if (!*reinterpret_cast<void**>(material + 0x14C))
                 {
-                    const unsigned char* const terrainCube =
-                        *reinterpret_cast<const unsigned char* const*>(terrain + 0x6C0);
-                    dx9rend::EngineTexture* const cube = terrainCube
-                        ? *reinterpret_cast<dx9rend::EngineTexture* const*>(terrainCube + 0x10)
+                    dx9rend::EngineTexture* const cube = ground->m_waterEnvMap
+                        ? static_cast<dx9rend::EngineTexture*>(ground->m_waterEnvMap->texture)
                         : *reinterpret_cast<dx9rend::EngineTexture* const*>(
                               reinterpret_cast<const unsigned char*>(g_LightManager) + 0x248);
                     staticMeshAssignTexture(*reinterpret_cast<void**>(material + 0x14C), cube);
