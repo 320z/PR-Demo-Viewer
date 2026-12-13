@@ -602,9 +602,10 @@ void HudVehicleInformation::updateOccupantIcons(world::IObject* vehicle)
     for (int i = 0; i < 10; ++i)
         m_occupiedData->setOccupantIcon(i, 0);
 
-    int slot = 0;                       // never compared against ten - see the note
+    int slot = 0;
+    // [FIX] ten places, as the arrays hold: as shipped an eleventh seat wrote past them.
     for (std::map<int, world::IPlayerControlObject*>::const_iterator it = seats.begin();
-         it != seats.end(); ++it, ++slot)
+         it != seats.end() && slot < 10; ++it, ++slot)
     {
         world::IPlayerControlObject* const seat = it->second;
         int icon = 0;
@@ -689,9 +690,11 @@ void HudVehicleInformation::setupVehicle(world::IObject* vehicle)
 
     int occupied = 0;      // [ebp-4]    - how many rows the roster will hold
     int label    = 1;      // [ebp-0x14] - the 1-based seat number in the text, bumped every seat
-    int slot     = 0;      // the scratch index; defect 1 - never compared against ten
+    int slot     = 0;      // the scratch index
+    // [FIX] ten places, as the arrays hold: as shipped an occupant from the eleventh seat on was
+    // written past them, over the stack, and the game closed.
     for (std::map<int, world::IPlayerControlObject*>::const_iterator it = seats.begin();
-         it != seats.end(); ++it, ++label, ++slot)
+         it != seats.end() && slot < 10; ++it, ++label, ++slot)
     {
         world::IPlayerControlObject* const seat = it->second;
         if (!seat->isOccupied())                                           // ipco +0x18

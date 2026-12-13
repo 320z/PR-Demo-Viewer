@@ -13,6 +13,7 @@
 #include "../../RendDX9Abi/Vc71Vector.h"
 #include "../../RendDX9Abi/Vc71Map.h"
 #include "Terrain.h"
+#include "TerrainWaterObjects.h"
 #include "QuadPatch.h"
 #include "XpLightManager.h"
 #include "../Core/EventManager.h"
@@ -2057,16 +2058,9 @@ Terrain::~Terrain()
     // (1) The water resources - slot +0xDC, called directly (call 0x100DA120).
     Terrain::releaseWater();
 
-    // Destroy the water-parameter array in reverse order, then free its allocation header.
-    // The member remains unchanged.
-    if (m_waterObjectRing)
-    {
-        unsigned char* const block = m_waterObjectRing - 4;
-        const int count = *reinterpret_cast<const int*>(block);
-        for (int i = count - 1; i >= 0; --i)                                    // `sub eax,1 / js` - signed
-            dx9rend::Ra::raObjectParametersDestroy(m_waterObjectRing + 548 * i);
-        ::renddx9abi::engineFree(block);
-    }
+    // Destroy the water cells' objects in reverse order, then free their block; the same for the
+    // blocks after it. The member remains unchanged.
+    destroyWaterObjects(m_waterObjectRing);
 
     // (3) The water grid's stream material, then its construction slot: vslot 0 (0x10049E50, the
     //     deleting destructor) with 1. Neither member is nulled.

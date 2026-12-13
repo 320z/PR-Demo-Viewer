@@ -11,6 +11,7 @@
 #include "../../RendDX9Abi/Vc71String.h"
 #include "../../RendDX9Abi/Vc71Vector.h"
 #include "Terrain.h"
+#include "TerrainWaterObjects.h"
 #include "QuadPatch.h"
 #include "XpLightManager.h"
 #include "StaticMesh.h"
@@ -1102,8 +1103,8 @@ void Terrain::drawWaterGrid(float seaLevel)
     }
 }
 
-// sub_100DC400 - one water cell: the 65x65 grid stream object and the 256-entry object-parameter
-// ring built on first use, then a render queue entry into RSMTWater with the cell's world matrix,
+// sub_100DC400 - one water cell: the 65x65 grid stream object and the first 256 object-parameter
+// blocks built on first use, then a render queue entry into RSMTWater with the cell's world matrix,
 // the view-projection, the shadow matrices, the lightmap, the water technique and the sky light.
 void Terrain::drawWaterCell(float x0, float z0, float x1, float z1, void* lightmap)
 {
@@ -1111,16 +1112,7 @@ void Terrain::drawWaterCell(float x0, float z0, float x1, float z1, void* lightm
     if (!m_waterGridGeometry)
     {
         // sub_1005F340(140292): a count word, then 256 RaObjectParameters.
-        unsigned char* const ring = static_cast<unsigned char*>(::renddx9abi::engineAlloc(140292u));
-        unsigned char* objects = 0;
-        if (ring)
-        {
-            *reinterpret_cast<int*>(ring) = 256;
-            objects = ring + 4;
-            for (int i = 0; i < 256; ++i)
-                Ra::raObjectParametersConstruct(objects + 548 * i);
-        }
-        m_waterObjectRing = objects;
+        m_waterObjectRing = createWaterObjects();
         if (!m_waterGridGeometry)
         {
             vc71::vector_layout elements = { 0, 0, 0, 0 };
@@ -1182,13 +1174,16 @@ void Terrain::drawWaterCell(float x0, float z0, float x1, float z1, void* lightm
         }
     }
 
+    unsigned char* const object = waterObject(m_waterObjectRing, m_waterObjectRingCursor);
+    if (!object)
+        return;
+    m_waterObjectRingCursor = m_waterObjectRingCursor + 1;
+
     dx9rend::RenderQueueEntry* const entry = dx9rend::renderEntryPoolAcquire();
     entry->materialParameters = m_materialParameters;
     entry->material = m_waterGridGeometry;
     entry->materialParameters = m_materialParameters;                     // stored twice, as shipped
-    Ra::RaObjectParameters& op = *reinterpret_cast<Ra::RaObjectParameters*>(
-        m_waterObjectRing + 548 * m_waterObjectRingCursor);
-    m_waterObjectRingCursor = m_waterObjectRingCursor + 1;
+    Ra::RaObjectParameters& op = *reinterpret_cast<Ra::RaObjectParameters*>(object);
 
     ::dice::hfe::world::IHeightmapCluster* const cluster = heightmapClusterByName();
     const float seaLevel = cluster->getSeaWaterLevel();
