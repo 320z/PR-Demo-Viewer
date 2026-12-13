@@ -3,7 +3,7 @@
 Watch the [Project Reality: BF2](https://www.realitymod.com/) demos you have already recorded, on
 Windows, without opening the game itself.
 
-[![Video of PR Demo Viewer in use](https://img.youtube.com/vi/Bc-6YuuhVNE/maxresdefault.jpg)](https://youtu.be/Bc-6YuuhVNE)
+![A demo in third person with the progress bar, the demo controls and the list of players open](docs/demo-viewer.jpg)
 
 **[▶ Watch the video on YouTube](https://youtu.be/Bc-6YuuhVNE)**
 
