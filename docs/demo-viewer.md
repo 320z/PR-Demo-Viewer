@@ -36,7 +36,8 @@ see [HUD content](#hud-content).
 | Shift + Space | Previous player |
 | Right mouse (alt fire) | Next camera: free → third person → first person → free |
 | Mouse, W/A/S/D, crouch/prone | Free camera: turn, fly, down/up. Shift is slow, sprint is fast |
-| Mouse wheel | Third person: follow distance |
+| Mouse, mouse wheel | Third person: angle and distance |
+| W/S, A/D, crouch/prone | Third person: move the view up and down, and sideways (Shift is slow). It starts centred again when third person comes after the free camera |
 | E (use) | Third person: lock the view to what it follows (see below) |
 | 1-9 | Slow-motion ratios (retail) |
 | Q (commo rose) | Demo controls: restart (seeks to 0:00), 0.25x, -10 s, +10 s, and the game's other actions |
@@ -54,16 +55,19 @@ time stay in the middle. The bar is built for the window the HUD is first drawn 
   time, and each team's tickets beside its flag (the scoreboard's; its name when the game has no
   flag for it). A seek shows "Loading..." in place of the tickets.
 - **Camera row:** the cinematic camera's smoothing (0 = off, 1 to 3; 1 at start), the roll mode
-  (A and D roll the free camera), the cinematic view (hides the HUD, the maps and the 3D tags,
+  (A and D roll the free camera; with the camera lock, whether the view tilts), the cinematic view (hides the HUD, the maps and the 3D tags,
   and keeps the sights and the bar), and the camera lock.
 - **Camera lock** (the padlock, or E in third person): the view turns with what it follows, so a
   chosen angle stays on a vehicle's wheel or on a soldier's weapon. On foot it follows his aim; in a
-  vehicle, the seat's turret or, for a seat without one, the vehicle. The mouse and the wheel set the
-  angle and the distance; W/S move the camera up and down and A/D sideways.
+  vehicle, the seat's turret or, for a seat without one, the vehicle. The controls are third person's.
+  The roll button beside the smoothing says whether the view tilts with what it follows: it lights up
+  when the lock goes on; click it off and the horizon stays level. The view then follows the heading,
+  and the aim up and down on foot or at a turret, but not a vehicle's own pitch and roll.
   The framing stays when the view goes to another soldier or to the same seat of another such vehicle. With smoothing the angle trails a little and the point stays exact.
-- **Field of view**, in the middle of the camera row: a slider from 20 to 140. Click or drag it; the
+- **Field of view**, beside the camera lock: a slider from 20 to 140. Click or drag it; the
   line on it marks the original, 90, and catches the handle. It scales each view's own field of view,
-  so a followed player's scope still zooms.
+  so a followed player's scope still zooms. A wide one does not shorten the distance at which players,
+  vehicles and the map's objects are drawn.
 - **View tools**, on the camera row under the tickets:
   - fog levels 0 to 3;
   - the followed player's line of sight;
@@ -110,7 +114,7 @@ The `demo.*` commands added by the viewer:
 | `demo.seekDemoToPointer` | Seek to the time under the bar's hover line |
 | `demo.setDemoSpeed <percent>` | Playback speed, kept across a pause |
 | `demo.setCameraSmoothing <0..3>` | Cinematic camera smoothing |
-| `demo.toggleCameraRoll` | Free camera roll mode |
+| `demo.toggleCameraRoll` | Free camera roll mode; with the camera lock, the view's tilt |
 | `demo.toggleCinematicView` | Cinematic view |
 | `demo.toggleCameraLock` | Third-person view locked to the followed player's aim or vehicle |
 | `demo.setFov <20..140>` | Field of view (90 = the original) |

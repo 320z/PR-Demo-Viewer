@@ -1320,17 +1320,18 @@ void HudInformationLayer::updateDemoFov(bool controlsOpen)
     float x = 0.0f;
     float y = 0.0f;
     const bool pressed = controlsOpen && demoPointerPosition(&x, &y) && hudManager->getSystem()->pointerPressed();
-    const demoBar::Rect& area = demoBar::fovArea;
+    const demoBar::Layout bar = demoBar::layoutFor(demoBar::builtExtra());
+    const demoBar::Rect& area = bar.fovArea;
     if (!pressed)
         m_demoFovHeld = false;
     else if (!m_demoFovPressed && x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h)
         m_demoFovHeld = true;
     m_demoFovPressed = pressed;
     if (m_demoFovHeld)
-        setDemoFieldOfView(demoBar::fovAtPixel(static_cast<int>(std::floor(x)) - demoBar::fovTrack.x));
+        setDemoFieldOfView(demoBar::fovAtPixel(static_cast<int>(std::floor(x)) - bar.fovTrack.x));
 
     const float degrees = demoFieldOfView();
-    m_demoFovX = demoBar::fovTrack.x + demoBar::fovPixel(degrees) - demoBar::fovHandleW / 2;
+    m_demoFovX = bar.fovTrack.x + demoBar::fovPixel(degrees) - demoBar::fovHandleW / 2;
     char text[16];
     std::snprintf(text, sizeof(text), "%d", static_cast<int>(degrees + 0.5f));
     updateString(&m_demoFovString, text);

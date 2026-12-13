@@ -83,6 +83,8 @@ const float demoSmoothTurn[demoSmoothLevels] = { 0.0f, 0.10f, 0.25f, 0.55f };
 const float demoSmoothMove[demoSmoothLevels] = { 0.0f, 0.18f, 0.45f, 1.00f };
 bool s_cameraRollMode = false;
 bool s_cameraLock = false;
+bool s_lockTilt = true;                        // the locked view tilts with what it follows
+bool s_freeFlying = true;                      // the view is the free camera
 float s_fieldOfView = static_cast<float>(demoBar::fovOriginal);
 const float demoRollRate = 60.0f;               // degrees per second, A / D in the roll mode
 // The shipped free camera's speeds (FreeCamera.cpp registers the same variables).
@@ -259,6 +261,49 @@ void orbitAngles(const float direction[3], float& yaw, float& pitch)
     yaw   = std::atan2(-direction[2], direction[0]) * degrees;
 }
 
+// [CHOSEN, not recovered] The locked view with a level horizon: the axes keep the heading alone, and the
+// elevation, in degrees, comes back by itself for what aims (a soldier's look, a turret's weapon); a
+// vehicle's own pitch and roll are left out. Near the vertical the heading is the up row's.
+float levelAxes(Mat4& m, bool aims)
+{
+    const float lift = clampFloat(m.m[9], -1.0f, 1.0f);
+    float heading[3] = { m.m[8], 0.0f, m.m[10] };
+    if (heading[0] * heading[0] + heading[2] * heading[2] < 0.03f)
+    {
+        const float sign = lift > 0.0f ? -1.0f : 1.0f;
+        heading[0] = m.m[4] * sign;
+        heading[2] = m.m[6] * sign;
+    }
+    normaliseVector(heading);
+    m.m[0] = heading[2]; m.m[1] = 0.0f; m.m[2]  = -heading[0];
+    m.m[4] = 0.0f;       m.m[5] = 1.0f; m.m[6]  = 0.0f;
+    m.m[8] = heading[0]; m.m[9] = 0.0f; m.m[10] = heading[2];
+    return aims ? std::asin(lift) * 180.0f / 3.14159265f : 0.0f;
+}
+
+// The elevation the aim adds to a locked orbit: from behind the eye sinks as the aim rises, from in
+// front it rises, from the side it stays.
+float aimLift(float yaw, float aim)
+{
+    return -aim * std::sin(yaw * 3.14159265f / 180.0f);
+}
+
+// A locked orbit's direction in the world, from its angles, and back.
+void lockDirection(const Mat4& axes, float yaw, float pitch, float aim, float out[3])
+{
+    float local[3];
+    orbitDirection(yaw, clampFloat(pitch + aimLift(yaw, aim), -89.0f, 89.0f), local);
+    fromAxes(axes, local, out);
+}
+
+void lockAngles(const Mat4& axes, const float direction[3], float aim, float& yaw, float& pitch)
+{
+    float local[3];
+    toAxes(axes, direction, local);
+    orbitAngles(local, yaw, pitch);
+    pitch = clampFloat(pitch - aimLift(yaw, aim), -89.0f, 89.0f);
+}
+
 // What a locked view turns with (see the header), with its axes and its origin: a soldier's look
 // from his eyes; in a vehicle the seat's weapon when a turning mount carries it, so a gunner's view
 // turns with his turret; else the vehicle.
@@ -287,7 +332,7 @@ world::IObject* lockSourceOf(world::IPlayer* player, world::IObject* root, Mat4&
     return root;
 }
 
-const float lockPointReach = 50.0f;               // metres the point may go from the lock's origin
+const float orbitPointReach = 50.0f;              // metres W/A/S/D may take the orbit's point from its origin
 
 } // namespace
 
@@ -317,12 +362,15 @@ int demoCameraSmoothing()
 
 bool demoCameraRollMode()
 {
-    return s_cameraRollMode;
+    return s_cameraLock && !s_freeFlying ? s_lockTilt : s_cameraRollMode;
 }
 
 void setDemoCameraRollMode(bool on)
 {
-    s_cameraRollMode = on;
+    if (s_cameraLock && !s_freeFlying)
+        s_lockTilt = on;
+    else
+        s_cameraRollMode = on;
 }
 
 bool demoCameraLock()
@@ -332,6 +380,8 @@ bool demoCameraLock()
 
 void setDemoCameraLock(bool on)
 {
+    if (on && !s_cameraLock)
+        s_lockTilt = true;
     s_cameraLock = on;
 }
 
@@ -377,6 +427,7 @@ DemoSpectatorCamera::DemoSpectatorCamera(DemoRecorder* recorder)
     m_keyLatches      = static_cast<bool*>(::operator new(0xC));
     m_currentPlayerId = -1;
     m_mode            = Mode_FreeCamera;
+    s_freeFlying      = true;
     m_playbackMode    = false;
     m_endOfTrack      = false;
     for (int i = 0; i < 16; ++i)
@@ -400,6 +451,8 @@ DemoSpectatorCamera::DemoSpectatorCamera(DemoRecorder* recorder)
     m_dword84         = 0;
     m_dword88         = 0;
     m_followHeight    = 0.0f;
+    m_followShiftX    = 0.0f;
+    m_followShiftZ    = 0.0f;
     m_inputArmed      = false;
     m_byte99          = false;
     m_visualTime      = 0.0f;
@@ -433,6 +486,8 @@ DemoSpectatorCamera::DemoSpectatorCamera(DemoRecorder* recorder)
     m_focusSeconds     = focusMinSeconds;
     m_focusFrom        = m_transform;
     m_smoothHeight     = 0.0f;
+    m_smoothShiftX     = 0.0f;
+    m_smoothShiftZ     = 0.0f;
     m_lockApplied      = false;                 // [CHOSEN, not recovered] the camera lock
     m_lockOnFoot       = false;
     m_lockPlayerId     = -1;
@@ -441,13 +496,40 @@ DemoSpectatorCamera::DemoSpectatorCamera(DemoRecorder* recorder)
     m_lockAdjust       = m_transform;
     m_lockFrame        = m_transform;
     m_lockAxes         = m_transform;
+    m_lockSourceFrame  = m_transform;
+    m_lockTilt         = true;
+    m_lockAims         = false;
+    m_lockAim          = 0.0f;
+    m_lockAimEased     = 0.0f;
     for (int i = 0; i < 3; ++i)
         m_lockPoint[i] = m_lockPointEased[i] = 0.0f;
     m_lockKeyLatch     = false;
 }
 
-// [CHOSEN, not recovered] OpenBF2 addition for demo seeking: see the header. The free camera is
-// read through the weak pointer, so saving never creates one.
+// [CHOSEN, not recovered] OpenBF2 additions for demo seeking: see the header. The free camera is
+// read through the weak pointer, so holding the view never creates one.
+void DemoSpectatorCamera::holdViewForSeek()
+{
+    // Another seek during a seek keeps the view from before the first one.
+    if (m_seekViewSaved)
+        return;
+    m_seekViewSaved         = true;
+    m_seekSavedPlayerId     = m_currentPlayerId;
+    m_seekSavedMode         = m_mode;
+    m_seekSavedTransform    = m_transform;
+    m_seekSavedHasTransform = m_mode != Mode_FreeCamera;
+    if (m_mode == Mode_FreeCamera && m_freeCamera.get())
+    {
+        m_seekSavedTransform    = m_freeCamera.get()->getAbsoluteTransformation();
+        m_seekSavedHasTransform = true;
+    }
+}
+
+bool DemoSpectatorCamera::viewHeldForSeek() const
+{
+    return m_seekViewSaved && m_recorder->isSeeking();
+}
+
 void DemoSpectatorCamera::saveViewForSeek()
 {
     // The rewind destroys the vehicles: the one the shown player comes back in has had no enter
@@ -455,19 +537,7 @@ void DemoSpectatorCamera::saveViewForSeek()
     m_cockpitEntered   = false;
     m_firstPersonClock = -1.0;
     world::resetDemoListenerEnvironment();
-
-    // A rewind during a seek keeps the view saved before the first one.
-    if (m_seekViewSaved)
-        return;
-    m_seekViewSaved         = true;
-    m_seekSavedPlayerId     = m_currentPlayerId;
-    m_seekSavedMode         = m_mode;
-    m_seekSavedHasTransform = false;
-    if (world::IObject* const freeCamera = m_freeCamera.get())
-    {
-        m_seekSavedTransform    = freeCamera->getAbsoluteTransformation();
-        m_seekSavedHasTransform = true;
-    }
+    holdViewForSeek();
 }
 
 // The players come back with their ids as the rewound stream replays their creation, so by the
@@ -481,9 +551,13 @@ void DemoSpectatorCamera::restoreViewAfterSeek()
     stopFreeCamera();
     m_smoothOrbitValid = false;
 
-    // setMode(Mode_FreeCamera) hands m_transform to the free camera, so the saved view goes there.
+    // setMode(Mode_FreeCamera) hands m_transform to the free camera, so the saved view goes there. A
+    // seek done within one frame ends before anything made the free camera anew after the rewind.
+    ensureCamerasCreated();
     if (m_seekSavedHasTransform)
         m_transform = m_seekSavedTransform;
+    else if (getFreeCamera())
+        m_transform = getFreeCamera()->getAbsoluteTransformation();
     if (m_seekSavedMode != Mode_FreeCamera && m_seekSavedPlayerId >= 0
         && world::playerManager->getPlayerFromId(m_seekSavedPlayerId))
     {
@@ -564,6 +638,8 @@ void DemoSpectatorCamera::handlePlayerInput(const io::PlayerInput& input, float 
                                             float lookStep)
 {
     if (!ensureCamerasCreated())
+        return;
+    if (viewHeldForSeek())                        // [CHOSEN, not recovered]
         return;
 
     if (!m_inputArmed)
@@ -686,7 +762,12 @@ void DemoSpectatorCamera::getPlaybackMatrixAndFOV(Mat4* out, float* fov, float i
     if (!out)
         return;
 
-    if (!m_playbackMode)
+    if (!m_playbackMode && viewHeldForSeek())                 // [CHOSEN, not recovered]
+    {
+        if (demoViewFrameHook)
+            demoViewFrameHook(getCurrentPlayer() ? m_currentPlayerId : -1, m_mode == Mode_FirstPerson);
+    }
+    else if (!m_playbackMode)
     {
         syncFirstPersonView();                                // [CHOSEN, not recovered]
         // [CHOSEN, not recovered] the cinematic camera's wall-clock step (the exact time stands
@@ -800,6 +881,7 @@ void DemoSpectatorCamera::setMode(Mode mode)
         leaveFirstPersonCockpit();
     m_focusActive = false;                                        // [CHOSEN, not recovered]
     m_mode = mode;
+    s_freeFlying = mode == Mode_FreeCamera;                       // [CHOSEN, not recovered]
     if (mode == Mode_FreeCamera)
     {
         if (world::FreeCamera* freeCamera = getFreeCamera())
@@ -817,6 +899,7 @@ void DemoSpectatorCamera::nextMode()
     if (m_mode == Mode_FreeCamera)
     {
         setMode(Mode_FollowPlayer);
+        m_followShiftX = m_followHeight = m_followShiftZ = 0.0f;   // [CHOSEN, not recovered] centred again
         updateSpectateTarget(0);
         if (getCurrentPlayer())
             return;
@@ -964,37 +1047,31 @@ void DemoSpectatorCamera::handleFollowInput(const io::PlayerInput& input, float 
     const float down     = mappedInput(input, io::PICrouch);
     const float sprint   = mappedInput(input, io::PISprint);
 
-    const bool locked = s_cameraLock && m_lockApplied;        // [CHOSEN, not recovered]
-    if (!locked)
-        m_followDistance = (1.0f - sprint * *g_offsetSlowFactor) * -throttle * *g_offsetSpeed
-                         * deltaTime + m_followDistance;
-    const float heightInput = (up - down) * 0.5f;
     m_pitch = lookY * lookStep * *g_freeCamSpeed + m_pitch;
     m_yaw   = lookX * lookStep * *g_freeCamSpeed + m_yaw;
 
-    if (locked)
+    // [CHOSEN, not recovered] W/S move the view up and down and A/D sideways, faster from afar; the
+    // mouse wheel alone sets its distance. As shipped W/S set the distance too.
+    const float step = (0.2f + 0.6f * m_followDistance) * *g_offsetSpeed
+                     * (1.0f - sprint * *g_offsetSlowFactor) * deltaTime;
+    const float side = mappedInput(input, io::PIYaw);
+    const float lift = clampFloat(throttle + up - down, -1.0f, 1.0f);
+    float across[3];
+    for (int i = 0; i < 3; ++i)
+        across[i] = (m_transform.m[i] * side + m_transform.m[4 + i] * lift) * step;
+    if (s_cameraLock && m_lockApplied)
     {
-        // [CHOSEN, not recovered] W/S move the locked view up and down and A/D sideways, faster from
-        // afar; the mouse wheel alone sets its distance.
-        const float step = (0.2f + 0.6f * m_followDistance) * (1.0f - sprint * *g_offsetSlowFactor) * deltaTime;
-        const float side = mappedInput(input, io::PIYaw);
-        const float lift = clampFloat(throttle + up - down, -1.0f, 1.0f);
-        float across[3];
         float moved[3];
-        for (int i = 0; i < 3; ++i)
-            across[i] = (m_transform.m[i] * side + m_transform.m[4 + i] * lift) * step;
         toAxes(m_lockFrame, across, moved);
         for (int i = 0; i < 3; ++i)
-            m_lockPoint[i] = clampFloat(m_lockPoint[i] + moved[i], -lockPointReach, lockPointReach);
+            m_lockPoint[i] = clampFloat(m_lockPoint[i] + moved[i], -orbitPointReach, orbitPointReach);
     }
     else
     {
-        m_followHeight = heightInput * *g_offsetSpeed * deltaTime + m_followHeight;
+        m_followShiftX = clampFloat(m_followShiftX + across[0], -orbitPointReach, orbitPointReach);
+        m_followHeight = clampFloat(m_followHeight + across[1], -orbitPointReach, orbitPointReach);
+        m_followShiftZ = clampFloat(m_followShiftZ + across[2], -orbitPointReach, orbitPointReach);
     }
-    if (m_followHeight < -10.0f)
-        m_followHeight = -10.0f;
-    if (m_followHeight > 10.0f)
-        m_followHeight = 10.0f;
 
     m_pitch = clampFloat(m_pitch, -89.0f, 89.0f);
 
@@ -1017,6 +1094,8 @@ bool DemoSpectatorCamera::easeFollowOrbit()
         m_smoothOrbitPitch = m_pitch;
         m_smoothDistance   = m_followDistance;
         m_smoothHeight     = m_followHeight;
+        m_smoothShiftX     = m_followShiftX;
+        m_smoothShiftZ     = m_followShiftZ;
         m_smoothOrbitValid = true;
         return false;
     }
@@ -1025,6 +1104,8 @@ bool DemoSpectatorCamera::easeFollowOrbit()
     m_smoothOrbitYaw   += (m_yaw - m_smoothOrbitYaw) * turn;
     m_smoothOrbitPitch += (m_pitch - m_smoothOrbitPitch) * turn;
     m_smoothHeight     += (m_followHeight - m_smoothHeight) * move;
+    m_smoothShiftX     += (m_followShiftX - m_smoothShiftX) * move;
+    m_smoothShiftZ     += (m_followShiftZ - m_smoothShiftZ) * move;
     // The distance eases by ratio, as the mouse wheel changes it.
     if (m_smoothDistance > 0.0f && m_followDistance > 0.0f)
         m_smoothDistance *= std::pow(m_followDistance / m_smoothDistance, move);
@@ -1044,17 +1125,43 @@ void DemoSpectatorCamera::startShortFlight()
     m_focusActive  = true;
 }
 
-// [CHOSEN, not recovered] The lock went off: the orbit's angles count from the world again, from the
-// side the view is on.
-void DemoSpectatorCamera::leaveCameraLock()
+// [CHOSEN, not recovered] The lock went off: the orbit's angles and its point count from the world
+// again, from where the view is.
+void DemoSpectatorCamera::leaveCameraLock(world::IPlayer* player, world::IObject* root)
 {
-    float local[3];
+    if (player->getIsAlive() && m_lockPlayerId == m_currentPlayerId)
+    {
+        const Vec3& position = root->getAbsolutePosition();
+        float point[3];
+        fromAxes(m_lockFrame, m_lockPoint, point);
+        m_followShiftX = clampFloat(m_lockFrame.m[12] + point[0] - position.x, -orbitPointReach, orbitPointReach);
+        m_followHeight = clampFloat(m_lockFrame.m[13] + point[1] - position.y, -orbitPointReach, orbitPointReach);
+        m_followShiftZ = clampFloat(m_lockFrame.m[14] + point[2] - position.z, -orbitPointReach, orbitPointReach);
+    }
     float direction[3];
-    orbitDirection(m_yaw, m_pitch, local);
-    fromAxes(m_lockAxes, local, direction);
+    lockDirection(m_lockAxes, m_yaw, m_pitch, m_lockAimEased, direction);
     orbitAngles(direction, m_yaw, m_pitch);
     m_lockApplied = false;
     if (m_smoothOrbitValid)
+        startShortFlight();
+    m_smoothOrbitValid = false;
+}
+
+// [CHOSEN, not recovered] The horizon went level, or free to tilt again: the view keeps its place and
+// its direction in the world, counted from the other axes.
+void DemoSpectatorCamera::turnLockTilt()
+{
+    float direction[3];
+    float point[3];
+    lockDirection(m_lockFrame, m_yaw, m_pitch, m_lockAim, direction);
+    fromAxes(m_lockFrame, m_lockPoint, point);
+    m_lockTilt   = s_lockTilt;
+    m_lockAdjust = Mat4::getIdentity();
+    m_lockFrame  = m_lockSourceFrame;
+    m_lockAim    = m_lockTilt ? 0.0f : levelAxes(m_lockFrame, m_lockAims);
+    lockAngles(m_lockFrame, direction, m_lockAim, m_yaw, m_pitch);
+    toAxes(m_lockFrame, point, m_lockPoint);
+    if (m_smoothOrbitValid && !m_focusActive)
         startShortFlight();
     m_smoothOrbitValid = false;
 }
@@ -1063,12 +1170,18 @@ void DemoSpectatorCamera::leaveCameraLock()
 // player's view stays where it was until he is back.
 bool DemoSpectatorCamera::updateLockedMatrix(world::IPlayer* player, world::IObject* root)
 {
+    if (m_lockApplied && m_lockTilt != s_lockTilt)
+        turnLockTilt();
     const bool same = m_lockApplied && m_lockPlayerId == m_currentPlayerId;
     if (player->getIsAlive())
     {
         Mat4 frame;
         bool onFoot = false;
         world::IObject* const source = lockSourceOf(player, root, frame, onFoot);
+        const bool aims = onFoot || source != root;
+        m_lockSourceFrame = frame;
+        m_lockTilt = s_lockTilt;
+        const float aim = m_lockTilt ? 0.0f : levelAxes(frame, aims);
         if (!same || m_lockTemplate != root->getTemplate() || m_lockOnFoot != onFoot)
         {
             // The lock goes on, or on another player or vehicle. Going on, it leaves the view where it
@@ -1079,18 +1192,17 @@ bool DemoSpectatorCamera::updateLockedMatrix(world::IPlayer* player, world::IObj
             if (!m_lockApplied)
             {
                 float direction[3];
-                float local[3];
                 orbitDirection(m_yaw, m_pitch, direction);
-                toAxes(frame, direction, local);
-                orbitAngles(local, m_yaw, m_pitch);
+                lockAngles(frame, direction, aim, m_yaw, m_pitch);
                 if (m_smoothOrbitValid && !m_focusActive)
                     startShortFlight();               // the view takes the tilt of what it follows
             }
             if (!sameKind)
             {
                 const Vec3& position = root->getAbsolutePosition();
-                const float centre[3] = { position.x - frame.m[12], position.y + m_followHeight - frame.m[13],
-                                          position.z - frame.m[14] };
+                const float centre[3] = { position.x + m_followShiftX - frame.m[12],
+                                          position.y + m_followHeight - frame.m[13],
+                                          position.z + m_followShiftZ - frame.m[14] };
                 toAxes(frame, centre, m_lockPoint);
                 m_lockAdjust = Mat4::getIdentity();
             }
@@ -1105,6 +1217,13 @@ bool DemoSpectatorCamera::updateLockedMatrix(world::IPlayer* player, world::IObj
             // The same seat took another weapon: the same axes and point, held from the new one.
             Mat4 was = m_lockSource.get()->getAbsoluteTransformation();
             squareAxes(was);
+            if (!m_lockTilt)
+            {
+                levelAxes(was, false);
+                m_pitch            -= aimLift(m_yaw, aim - m_lockAim);
+                m_smoothOrbitPitch -= aimLift(m_smoothOrbitYaw, aim - m_lockAim);
+                m_lockAimEased     += aim - m_lockAim;
+            }
             const Mat4 adjust = m_lockAdjust;
             Mat4 axes = was;
             for (int row = 0; row < 3; ++row)
@@ -1122,6 +1241,8 @@ bool DemoSpectatorCamera::updateLockedMatrix(world::IPlayer* player, world::IObj
         }
         m_lockSource = source->getWeakPtr();
         m_lockSourceTemplate = source->getTemplate();
+        m_lockAims   = aims;
+        m_lockAim    = aim;
         m_lockFrame  = frame;
         for (int row = 0; row < 3; ++row)
             fromAxes(frame, &m_lockAdjust.m[row * 4], &m_lockFrame.m[row * 4]);
@@ -1136,21 +1257,21 @@ bool DemoSpectatorCamera::updateLockedMatrix(world::IPlayer* player, world::IObj
         const float turn = smoothFraction(demoSmoothTurn[s_cameraSmoothing], m_smoothStep);
         const float move = smoothFraction(demoSmoothMove[s_cameraSmoothing], m_smoothStep);
         rowsFromQuat(slerp(quatFromRows(m_lockAxes), quatFromRows(m_lockFrame), turn), m_lockAxes);
+        m_lockAimEased += (m_lockAim - m_lockAimEased) * turn;
         for (int i = 0; i < 3; ++i)
             m_lockPointEased[i] += (m_lockPoint[i] - m_lockPointEased[i]) * move;
     }
     else
     {
-        m_lockAxes = m_lockFrame;
+        m_lockAxes     = m_lockFrame;
+        m_lockAimEased = m_lockAim;
         for (int i = 0; i < 3; ++i)
             m_lockPointEased[i] = m_lockPoint[i];
     }
 
-    float local[3];
     float direction[3];
     float point[3];
-    orbitDirection(::fmodf(m_smoothOrbitYaw, 360.0f), m_smoothOrbitPitch, local);
-    fromAxes(m_lockAxes, local, direction);
+    lockDirection(m_lockAxes, ::fmodf(m_smoothOrbitYaw, 360.0f), m_smoothOrbitPitch, m_lockAimEased, direction);
     fromAxes(m_lockFrame, m_lockPointEased, point);
     const Vec3 target = { m_lockFrame.m[12] + point[0], m_lockFrame.m[13] + point[1],
                           m_lockFrame.m[14] + point[2] };
@@ -1179,13 +1300,13 @@ void DemoSpectatorCamera::updateLookAtMatrix()
     if (s_cameraLock && updateLockedMatrix(player, root))
         return;
     if (!s_cameraLock && m_lockApplied)
-        leaveCameraLock();
+        leaveCameraLock(player, root);
     easeFollowOrbit();
 
     const float yaw   = ::fmodf(m_smoothOrbitYaw, 360.0f);
     const float pitch = ::fmodf(m_smoothOrbitPitch, 360.0f);
     const Vec3& position = root->getAbsolutePosition();
-    const Vec3 target = { position.x, position.y + m_smoothHeight, position.z };
+    const Vec3 target = { position.x + m_smoothShiftX, position.y + m_smoothHeight, position.z + m_smoothShiftZ };
     if (*g_useOffset != 0)
         distance = m_smoothDistance;
     const Vec3 offset = { distance, 0.0f, 0.0f };
@@ -1244,13 +1365,14 @@ bool DemoSpectatorCamera::focusPlayerInView()
     leaveFirstPersonCockpit();
     m_focusFrom = m_transform;
     setMode(Mode_FollowPlayer);                   // ends any flight; the new one starts below
+    m_followShiftX = m_followHeight = m_followShiftZ = 0.0f;
     m_currentPlayerId = best;
 
     // The orbit's eye (updateLookAtMatrix) lies along (cos p cos y, sin p, -cos p sin y) from the
     // target, for yaw y and pitch p: point it at the camera.
     world::IPlayer* const player = world::playerManager->getPlayerFromId(best);
     const Vec3& position = world::getRootParent(player->getVehicle())->getAbsolutePosition();
-    float back[3] = { eye.x - position.x, eye.y - (position.y + m_followHeight), eye.z - position.z };
+    float back[3] = { eye.x - position.x, eye.y - position.y, eye.z - position.z };
     const float distance = std::sqrt(back[0] * back[0] + back[1] * back[1] + back[2] * back[2]);
     normaliseVector(back);
     orbitAngles(back, m_yaw, m_pitch);

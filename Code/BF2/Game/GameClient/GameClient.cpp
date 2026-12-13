@@ -611,7 +611,11 @@ bool GameClient::update(int steps, float dt)
             {
                 s_demoSeekRewindPending = false;
                 if (!rewindOrRestoreForSeek())                 // [CHOSEN] checkpoints
+                {
                     seeking = false;
+                    if (m_demoRecorder->demoSpectatorCamera)
+                        m_demoRecorder->demoSpectatorCamera->restoreViewAfterSeek();
+                }
             }
         }
         const double seekBatchStart = seeking ? g_system->getWallClockTime() : 0.0;
@@ -2501,6 +2505,8 @@ void GameClient::seekDemo(float seconds)
     if (!recorder || !recorder->isOpenForPlayback() || recorder->progressFirstTick < 0)
         return;
 
+    if (recorder->demoSpectatorCamera)
+        recorder->demoSpectatorCamera->holdViewForSeek();
     int target = recorder->progressFirstTick + static_cast<int>(seconds * 30.0f + 0.5f);
     if (target < recorder->progressFirstTick)
         target = recorder->progressFirstTick;

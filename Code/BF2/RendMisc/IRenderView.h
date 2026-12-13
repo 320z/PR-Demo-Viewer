@@ -57,6 +57,10 @@ public:
     virtual Mat4* getInverseProjectionMatrixPtr() = 0;     // +90
     virtual void setFlag42F(bool value) = 0;               // +94, purpose unresolved
     virtual bool getFlag42F() = 0;                        // +98
+    // [CHOSEN, not recovered] OpenBF2 addition, after the shipped slots: the picture's field of view
+    // alone. The zoom stays that of the last setFov, and with it how far objects, their detail and
+    // the grass are drawn, which a wider view would shorten.
+    virtual void setPictureFov(float /*radians*/) {}       // +9C
 };
 
 } } }

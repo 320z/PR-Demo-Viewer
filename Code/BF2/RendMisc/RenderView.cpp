@@ -97,6 +97,7 @@ public:
     virtual Mat4* getInverseProjectionMatrixPtr() override;     // +90
     virtual void setFlag42F(bool value) override;               // +94, purpose unresolved
     virtual bool getFlag42F() override;                        // +98
+    virtual void setPictureFov(float radians) override;        // +9C
 
 private:
     void rebuildProjection();
@@ -358,6 +359,13 @@ void RenderView::setAdjustedFov(float radians)
         fstp radians
     }
     setFov(radians);
+}
+void RenderView::setPictureFov(float radians)
+{
+    m_fov      = radians;
+    m_dirty428 = 15;
+    m_dirty42C = 1;
+    m_dirty42D = 1;
 }
 float RenderView::getFov() { return m_fov; }
 float RenderView::getReferenceFov() { return s_referenceFov; }

@@ -378,10 +378,17 @@ bool BF2Render::render(double frameTime, DemoRecorder* recorder)
                 if (shownFov <= 0.0f && shown->getCamera()) shownFov = shown->getCamera()->getActiveFOV();
             }
         }
+        // [CHOSEN, not recovered] The viewer's own field of view scales both. A wider one only widens the
+        // picture: players and vehicles stay drawn as far as in the original view.
+        const float scale = demoFieldOfViewScale();
+        const float narrower = scale < 1.0f ? scale : 1.0f;
+        dx9rend::IRenderView* const view = m_renderer->getRenderView();
         if (shownFov > 0.0f)
-            m_renderer->getRenderView()->setAdjustedFov(shownFov * demoFieldOfViewScale());  // +0x18, as the local path
+            view->setAdjustedFov(shownFov * narrower);             // +0x18, as the local path
         else
-            m_renderer->getRenderView()->setFov(fov * demoFieldOfViewScale());   // +0x1C; [CHOSEN] the scale, both
+            view->setFov(fov * narrower);                          // +0x1C
+        if (scale > 1.0f)
+            view->setPictureFov(view->getFov() * scale);
         m_renderer->getRenderView()->setViewMatrix(transform.m);   // +0x60
         // [CHOSEN, not recovered] The demo config's render size (demo.renderWidth/renderHeight,
         // 400x300 = 4:3 unless the .con sets it) sets the view's aspect every frame as shipped,

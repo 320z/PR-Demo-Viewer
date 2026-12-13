@@ -30,7 +30,7 @@ const Rect panelNode = { -1000, panel.y, 2800, panel.h };
 
 // The controls row: the speeds at the left, -10 s / pause / +10 s with the time after them, each
 // team's tickets at the right. The camera row below it, at the left: a movie camera icon, the
-// smoothing levels, the roll mode, the cinematic view and the camera lock.
+// smoothing levels, the roll mode, the cinematic view, the camera lock and the field of view.
 const int rowY = 459;
 const int row2Y = 481;
 const int buttonH = 18;
@@ -83,16 +83,16 @@ const Rect sightButton = { fogX0 + fogLevels * smoothW + (fogLevels - 1) * smoot
                            buttonH };
 const Rect wallsButton = { sightButton.x + sightButton.w + 4, row2Y, 24, buttonH };
 
-// The field of view, in the middle of the camera row: its name, a slider and its value in degrees. A
-// line marks the original one, which catches the pointer this many pixels either side.
+// The field of view, after the camera lock: its name, a slider and its value in degrees. A line
+// marks the original one, which catches the pointer this many pixels either side.
 const int fovMin = 20;
 const int fovMax = 140;
 const int fovOriginal = 90;                              // DemoConfig::renderFieldOfView's default
 const int fovSnapReach = 4;
-const Rect fovTrack = { 316, row2Y + 7, 169, 4 };
+const Rect fovLabel = { lockButton.x + lockButton.w + 6, text2Y, 28, 14 };
+const Rect fovTrack = { fovLabel.x + fovLabel.w + 8, row2Y + 7, 169, 4 };
 const int fovHandleW = 5;
 const int fovHandleH = 14;
-const Rect fovLabel = { fovTrack.x - 46, text2Y, 38, 14 };
 const Rect fovValue = { fovTrack.x + fovTrack.w + 8, text2Y, 38, 14 };
 const Rect fovArea = { fovTrack.x - 6, row2Y, fovTrack.w + 12, buttonH };
 // The track's pixel of a field of view, and the field of view of a pixel, in whole degrees.
@@ -175,6 +175,7 @@ struct Layout
     int trackX, trackWidth;
     int laneIconX, speedX0, smoothX0, fogX0;
     Rect cameraIcon, rollButton, cinemaButton, lockButton;
+    Rect fovLabel, fovTrack, fovValue, fovArea;
     Rect flag1, flag2, tickets1, tickets2, seekText, fogIcon, sightButton, wallsButton;
     Rect clickArea;
 };
@@ -194,6 +195,10 @@ inline Layout layoutFor(int extra)
     l.rollButton = movedBy(rollButton, -extra);
     l.cinemaButton = movedBy(cinemaButton, -extra);
     l.lockButton = movedBy(lockButton, -extra);
+    l.fovLabel = movedBy(fovLabel, -extra);
+    l.fovTrack = movedBy(fovTrack, -extra);
+    l.fovValue = movedBy(fovValue, -extra);
+    l.fovArea = movedBy(fovArea, -extra);
     l.flag1 = movedBy(flag1, extra);
     l.flag2 = movedBy(flag2, extra);
     l.tickets1 = movedBy(tickets1, extra);

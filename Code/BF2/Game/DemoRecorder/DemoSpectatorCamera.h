@@ -118,9 +118,13 @@ public:
     /* +0xA0 */ float                   m_visualTime;
 
     // [CHOSEN, not recovered] OpenBF2 additions after the shipped record, for demo seeking: a
-    // rewind resets the world, which destroys the players and the free camera. saveViewForSeek
-    // keeps the followed player, the mode and the free camera's transform; restoreViewAfterSeek
-    // puts them back once the seek reaches its target.
+    // rewind resets the world, which destroys the players and the free camera. holdViewForSeek, as a
+    // seek is asked for, keeps the followed player, the mode and the view's place, and the view then
+    // stands still, its framing untouched by the players' passing states; saveViewForSeek does the
+    // same at a rewind; restoreViewAfterSeek puts them back once the seek reaches its target. A
+    // player who is not there then leaves the view where it was.
+    void holdViewForSeek();
+    bool viewHeldForSeek() const;
     void saveViewForSeek();
     // [CHOSEN, not recovered] The player seen in first person, or -1: Player::hasFirstPersonView
     // and the soldier treat that player like the local one, for drawing and animation only.
@@ -165,6 +169,13 @@ public:
     float  m_smoothOrbitPitch;
     float  m_smoothDistance;
     float  m_smoothHeight;
+    float  m_smoothShiftX;
+    float  m_smoothShiftZ;
+    // [CHOSEN, not recovered] OpenBF2 addition: the third-person view orbits a point that W/S (up and
+    // down) and A/D (sideways) move off the followed player: this far in the world, with
+    // m_followHeight. Third person from the free camera starts centred again.
+    float  m_followShiftX;
+    float  m_followShiftZ;
 
     // [CHOSEN, not recovered] OpenBF2 addition: in the free camera, Space (the next-player key)
     // follows the player nearest the middle of the view, within focusConeDegrees, in third person;
@@ -185,8 +196,12 @@ public:
     // down) and A/D (sideways) move. The point follows exactly; the axes are eased at a smoothing level
     // above 0. Where the axes change under the view (another weapon of the same seat), m_lockAdjust
     // takes up the difference, so the view does not move.
+    // The view tilts with those axes, or, with the roll button off, keeps a level horizon: it then
+    // follows the heading, and the elevation of a soldier's or a turret's aim (m_lockAim), and never
+    // rolls. turnLockTilt goes between the two with the view in place.
     bool updateLockedMatrix(world::IPlayer* player, world::IObject* root);
-    void leaveCameraLock();
+    void leaveCameraLock(world::IPlayer* player, world::IObject* root);
+    void turnLockTilt();
     void startShortFlight();
     bool easeFollowOrbit();
     bool  m_lockApplied;                              // m_yaw and m_pitch count from the lock's axes
@@ -201,6 +216,11 @@ public:
     float m_lockPoint[3];                             // in the lock's axes, from its origin
     float m_lockPointEased[3];
     bool  m_lockKeyLatch;
+    Mat4  m_lockSourceFrame;                          // the followed thing's own axes, last seen alive
+    bool  m_lockTilt;
+    bool  m_lockAims;                                 // the axes are an aim's, not a vehicle's
+    float m_lockAim;                                  // degrees up; 0 while the view tilts
+    float m_lockAimEased;
 
 private:
     DemoSpectatorCamera(const DemoSpectatorCamera&);       // not in the binary; not generated
@@ -217,7 +237,9 @@ void setDemoCameraSmoothing(int level);
 typedef void (*DemoViewFrameHook)(int followedPlayerId, bool firstPerson);
 extern DemoViewFrameHook demoViewFrameHook;
 // [CHOSEN, not recovered] The free camera's roll mode (A and D roll instead of moving sideways):
-// demo.toggleCameraRoll and the progress bar's button switch it.
+// demo.toggleCameraRoll and the progress bar's button switch it. While the camera lock is on, outside
+// the free camera, both switch the locked view's tilt instead: on, it tilts with what it follows (each
+// time the lock goes on); off, its horizon stays level. Each keeps its own state.
 bool demoCameraRollMode();
 void setDemoCameraRollMode(bool on);
 // [CHOSEN, not recovered] The third-person view locked to what it follows: demo.toggleCameraLock, the
