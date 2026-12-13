@@ -85,6 +85,20 @@ Lo que escribe queda en %LOCALAPPDATA%\\PRDemoViewer. Para quitarlo todo, usa Co
 Al abrirse pregunta a GitHub si hay una versión más nueva; eso no envía nada sobre ti y se puede desactivar en Configuración.
 
 Sin relación con el equipo de Project Reality ni con EA. No incluye ningún archivo de Project Reality ni de Battlefield 2; el icono se basa en el de Project Reality.
+
+
+РУССКИЙ
+Смотрите уже записанные вами демо Project Reality.
+
+1. Запустите установщик или распакуйте весь zip-архив в свою папку.
+2. Откройте PR Demo Viewer (PRDemoViewer.exe).
+3. Выберите демо и нажмите «Смотреть».
+
+Нужен установленный Project Reality. Программа только читает его файлы и ваш профиль PR и никогда ничего в них не меняет.
+Всё, что она записывает, хранится в %LOCALAPPDATA%\\PRDemoViewer. Чтобы удалить всё: Настройки > Удалить программу.
+При запуске она спрашивает у GitHub, есть ли новая версия; никакие данные о вас не отправляются, и это можно отключить в настройках.
+
+Программа не связана с командой Project Reality и с EA. Она не содержит файлов Project Reality и Battlefield 2; значок основан на значке Project Reality.
 """
 
 
