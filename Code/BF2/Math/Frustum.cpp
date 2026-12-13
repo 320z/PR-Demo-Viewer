@@ -77,7 +77,17 @@ void Frustum::setPerspective(float fov, float aspect, float nearDist, float farD
     m_nearDist = nearDist;                                       // +0x1DC
     m_type = 0;                                                  // +0x1E4
     m_farDist = farDist;                                         // +0x1E0
-    const float halfFovA = halfFov / aspect;
+    float halfFovA = halfFov / aspect;
+    // [CHOSEN, not recovered] The shipped half width divides the angle itself, which is wider than
+    // the picture and reaches 90 degrees in a very wide view (101 degrees high at 16:9). Past that the
+    // side planes turn over and every moving object is culled, so it stops at 80 degrees, or at the
+    // picture's own half width where that is wider still.
+    const float widestHalfFov = 1.3962634f;
+    if (halfFovA > widestHalfFov)
+    {
+        const float pictureHalfFov = std::atan(std::tan(halfFov) / aspect);
+        halfFovA = pictureHalfFov > widestHalfFov ? pictureHalfFov : widestHalfFov;
+    }
     const float sinA = std::sin(halfFovA), cosA = std::cos(halfFovA);
     const float sinB = std::sin(halfFov),  cosB = std::cos(halfFov);
 
