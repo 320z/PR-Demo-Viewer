@@ -100,6 +100,7 @@
 #include "../GameLogic/GameLogic.h"               // stepWorld: sendFireMessages (PE 4EC9A0)
 #include "../GameLogic/VoiceMessages.h"            // radioMessage: namesToIds (PE 4F7E60)
 #include "../../Physics/PhysicsNodeManager.h"     // stepWorld: update / postFrameUpdate
+#include "../../OpenPR/OpenPR.h"                  // [CHOSEN, not recovered] Project Reality support
 
 namespace dice {
 namespace hfe {
@@ -2146,6 +2147,10 @@ world::IObject* GameClient::createNetworkedObject(const world::IObjectTemplate* 
     {
         return object;
     }
+    // [CHOSEN, not recovered] OpenPR: a server can send the same create twice (the doors of
+    // op_barracuda's ship), and the test above takes the second one only with the object cache on.
+    if (object && object->getTemplate() == objectTemplate && openpr::demoWithoutObjectCache())
+        return object;
 
     Mat4 transform = Mat4::getIdentity();
     if (objectTemplate->getClassID() == world::CID_ZiplineTemplate)                 // +0x10, ds:91C3B0
@@ -2937,14 +2942,19 @@ void GameClient::handleEvent(EventCategory category, unsigned int id, EventNode*
 void GameClient::handleDataBlock(EventNode* node, void* data)
 {
     (void) data;
-    // A restarted demo ignores the blocks its stream replays.
-    if (m_demoRecorder && m_demoRecorder->isOpenForPlayback() && m_demoRecorder->playbackPlaying)
-        return;
-
     DataBlockReadyEvent* const block = static_cast<DataBlockReadyEvent*>(node);
     const unsigned int   type  = block->m_blockEventId;            // PE +0x2C
     const unsigned char* bytes = block->m_data;                    // PE +0x34
     const unsigned int   size  = block->m_size;                    // PE +0x30
+
+    // [CHOSEN, not recovered] OpenPR: PR's server-to-client messages (block type 14), also while
+    // a demo plays them back. Inert outside the PR mod.
+    if (::dice::hfe::openpr::handleDataBlock(type, bytes, size))
+        return;
+
+    // A restarted demo ignores the blocks its stream replays.
+    if (m_demoRecorder && m_demoRecorder->isOpenForPlayback() && m_demoRecorder->playbackPlaying)
+        return;
 
     switch (type)
     {

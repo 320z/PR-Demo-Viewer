@@ -243,7 +243,7 @@ void checkRigBeforePlayback(DemoRecorder& rec)
     rec.addPlayerInput(input);
     check(rec.playerInputs.size() == 2, "playback queues every input sample");
     rec.inputSuppressed = true;
-    rec.handlePlayerInput(0.1f);
+    rec.handlePlayerInput(0.1f, 0.1f);
     rec.inputSuppressed = false;
     check(rec.playerInputs.empty(), "handlePlayerInput drains the queue");
     check(!rig->m_inputArmed && rig->getIsFreeFlying(), "the gated rig saw no input");
@@ -273,7 +273,7 @@ void checkWithoutRig(DemoRecorder& rec)
     check(untouched && fov == -3.0f, "no rig leaves both view outputs untouched");
     rec.updateTicks(5);
     rec.addPlayerInput(pressedAltFire());
-    rec.handlePlayerInput(0.1f);
+    rec.handlePlayerInput(0.1f, 0.1f);
     check(rec.playerInputs.empty(), "the queue still drains without a rig");
     check(!rec.quit(), "quit is false without a rig");
     check(!rec.nextCamera() && !rec.nextPlayer() && !rec.previousPlayer(),

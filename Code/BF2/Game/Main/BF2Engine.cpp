@@ -92,6 +92,7 @@
 #include "../../Menu/IMenuLogic.h"          // menuLogic
 #include "../../Sound/BfSound/MusicPlayer.h"
 #include "../../IO/Input/PlayerInput.h"     // updateInput's per-tick copy
+#include "../../OpenPR/OpenPR.h"            // [CHOSEN, not recovered] Project Reality support
 #include <shellapi.h>                       // ShellExecuteA - restartBF2 / activateMod / browseModHomepage
 #endif
 
@@ -1766,8 +1767,11 @@ bool BF2Engine::mainLoop()
             g_bfSound->update(ticks);                               // IBfSound: the one-int update (PE slot +0x18)
     }
     if (game && gameLogic && !isDedicated() && renderTicks > 0)
+    {
         // The HUD information-layer singleton is required on this client path.
         static_cast<HudInformationLayer*>(g_hudInformationLayer)->update(static_cast<float>(renderTicks) * renderDt);
+        ::dice::hfe::openpr::update();   // [CHOSEN, not recovered] OpenPR timed Showvar flags
+    }
 #endif
 
 

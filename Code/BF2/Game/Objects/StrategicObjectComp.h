@@ -39,6 +39,8 @@ public:
     const std::string& getIntactIconName() override;
     const std::string& getDestroyedIconName() override;
     int getIntactIconPtr() override;
+    // [CHOSEN] OpenPR: the template, for rhooks' per-template map icon size.
+    const StrategicObjectCompTemplate* getTemplate() const { return m_template; }
     int getDestroyedIconPtr() override;
     int getPart() override;
     int getIndex() override;

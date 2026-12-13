@@ -40,6 +40,7 @@
 #include "../Game/Objects/GenericFireArmTemplate.h"   // the four crosshair fields (PE +0x2F0..+0x2FC)
 #include "../Game/Objects/WarningHudCompTemplate.h"   // IWarningHudComp +0x38..+0x44, WarningHudInfo
 #include "../Game/IGame.h"                     // world::MissileLockMessage
+#include "../OpenPR/OpenPR.h"                   // [CHOSEN, not recovered] Project Reality support
 #include <cstdio>
 #include <cstdlib>
 
@@ -549,6 +550,10 @@ void HudVehicleInformation::updateVehicleAngles(world::IObject* vehicle)
                 m_vehicleTurretAngle = static_cast<float>(              // +0x1CC
                     std::atan2(static_cast<double>(wm.m[8]), static_cast<double>(wm.m[10]))
                     - static_cast<double>(m_vehicleAngle));
+                // [CHOSEN, not recovered] OpenPR: PR negates it,
+                // so the turret icon turns the way PR's HUD art expects.
+                if (openpr::isActive())
+                    m_vehicleTurretAngle = -m_vehicleTurretAngle;
             }
         }                                                               // the copy dies here
     }

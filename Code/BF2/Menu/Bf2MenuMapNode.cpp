@@ -26,6 +26,7 @@
 #include "../Game/Objects/ISoldier.h"
 #include "../Game/Objects/IStrategicObjectComp.h"
 #include "../Game/Objects/StrategicObjectComp.h"
+#include "../OpenPR/OpenPR.h"           // [CHOSEN, not recovered] Project Reality support
 #include "../Game/Objects/Game/RemoteControlledObject.h"
 #include "../Game/Objects/IWeaponObject.h"
 #include "../Game/Objects/IVehicleHudComp.h"
@@ -156,6 +157,11 @@ bool mapShowsBothTeams()
     return !hfe::world::playerManager->getLocalHumanPlayer() && hfe::game
         && hfe::game->isPlayingDemo();
 }
+
+// [CHOSEN, not recovered] The map node whose next update jumps straight to the target pose (see
+// setHudMode and update). Keyed by node so the mini map node, which has its own update, never
+// takes it.
+const Bf2MenuMapNode* s_demoSnapNode = 0;
 }
 
 void Bf2MenuMapNode::setMinimapTexture(std::string name)
@@ -1348,6 +1354,7 @@ void Bf2MenuMapNode::setHudMode(int mode)
     // ignores, gets the row-2 filters, m_field674 = 1, the UAV state cleared and
     // the local player's role filters on top.
     // ds:A08F60 is dereferenced with no null test, as shipped.
+    const bool wasExpanded = m_expandedMap;              // [CHOSEN] for the demo snap below
     hfe::world::IPlayer* const player = mapViewPlayer();
     applyFilterSet(m_filterSets[2]);
     m_field674 = 1;
@@ -1460,6 +1467,15 @@ void Bf2MenuMapNode::setHudMode(int mode)
         break;
     }
 
+    // [CHOSEN, not recovered] OpenPR: opening the map during demo playback skips the grow
+    // animation. The node grows from its mini size to the maxi size in ~0.8 s, and PR's map is
+    // shown only once MapFullSize (+68C, the arrival at the maxi size) is set, so the map appeared
+    // that much after M. The growth here matches BF2.exe 0x77C330. Only the opening, only in a
+    // demo and only on PR is changed: the next update puts the pose, view centre and zoom on their
+    // targets.
+    if (!wasExpanded && m_expandedMap && mapShowsBothTeams() && hfe::openpr::isActive())
+        s_demoSnapNode = this;
+
     // 7783A3, the tail every path falls through to. It subtracts filter row 1 from
     // the live states - but only when row 1 is already wholly contained in state 0.
     if (m_field36c) return;                              // +36C
@@ -1499,7 +1515,9 @@ void Bf2MenuMapNode::applySquadViewTail(int mode)
     m_satelliteScanY = 0.0f; m_satelliteScanX = 0.0f;
     m_fielda8c = 0;
     m_satelliteActive = false;
-    m_field700 = 0.9f; m_field718 = 0.9f;
+    // [CHOSEN, not recovered] OpenPR: 1.0 in PR.
+    const float squadViewAlpha = hfe::openpr::isActive() ? 1.0f : 0.9f;
+    m_field700 = squadViewAlpha; m_field718 = squadViewAlpha;
     m_field704 = 1.0f;
     m_field708[1] = 0.0f;
     stopSatelliteScanSound();                       // A23DC0 +34, in both the 17 and the 18 arm
@@ -2028,6 +2046,10 @@ void Bf2MenuMapNode::drawMapBorder(const Rect* adjusted, const Rect* bounds,
     if ((!m_field68d && !m_field68c && !m_expandedMap)
             || m_field694 < m_field67c
             || hfe::hudManager->isCommanderShown())
+        return;
+    // [CHOSEN, not recovered] OpenPR: PR drops the four 4.0 offsets below, so every
+    // strip has no thickness and no border shows.
+    if (hfe::openpr::isActive())
         return;
 
     const Color color = {0.482f, 0.474f, 0.388f, m_field708[2]};
@@ -4456,7 +4478,13 @@ void Bf2MenuMapNode::collectIconFamily77E500()
         MapIconRecord icon;
         icon.position = hfe::Vec2{0.0f, 0.0f};
         icon.color = Color{1.0f, 1.0f, 1.0f, 1.0f};
-        icon.size = hfe::Vec2{19.0f, 19.0f};
+        // OpenPR: PR sizes the icon with the template's
+        // strategicObject.iconsize (19, the shipped constant, when the template sets none).
+        {
+            const float side = hfe::openpr::strategicIconSize(
+                static_cast<hfe::world::StrategicObjectComp*>(strategicComponent)->getTemplate());
+            icon.size = hfe::Vec2{side, side};
+        }
         icon.rotation = 0.0f;
         icon.texture = texture;
         icon.clampToVisibleMap = false;
@@ -5876,6 +5904,11 @@ void Bf2MenuMapNode::update(float delta)
     const float entryZoom   = m_currentZoomExponent;    // saved before anything moves it
     bool        sizeReached = m_field776;               // a working copy; written back at the end
 
+    // [CHOSEN, not recovered] The one-update demo snap that setHudMode arms on opening the map.
+    const bool demoSnap = s_demoSnapNode == this;
+    if (demoSnap)
+        s_demoSnapNode = 0;
+
     if (hfe::hudManager->getMode() == 15)               // +1E0
     {
         m_field780 = m_field7a8;                        // commander position
@@ -6038,9 +6071,9 @@ void Bf2MenuMapNode::update(float delta)
     // is still settling, or while an unexpanded node is still above its mini size. BF2.exe
     // 0x77C330 (..0x77C7D4): `!+68D || +774 || (0 < ratio && !+68E)` - the last term was carried
     // with its sign inverted (`ratio <= 0`).
-    if (!m_field68d || m_field774 || (0.0f < ratio && !m_expandedMap))
+    if (demoSnap || !m_field68d || m_field774 || (0.0f < ratio && !m_expandedMap))
     {
-        const bool snap = m_overheadZoomActive;         // +7F8, tested at every geometry site
+        const bool snap = m_overheadZoomActive || demoSnap; // +7F8, tested at every geometry site
 
         easeToward(m_field7e8.x, m_viewCenter.x,      0.0001f, delta, -6.0f, snap);
         easeToward(m_field7e8.y, m_viewCenter.y,      0.0001f, delta, -6.0f, snap);
@@ -6049,7 +6082,7 @@ void Bf2MenuMapNode::update(float delta)
 
         // the zoom exponent does not test m_overheadZoomActive, and it re-selects its target
         // on every arm - three isCommanderShown() calls, preserved through zoomExponentTarget().
-        if (std::fabs(zoomExponentTarget() - m_currentZoomExponent) < 0.0001f)
+        if (demoSnap || std::fabs(zoomExponentTarget() - m_currentZoomExponent) < 0.0001f)
             m_currentZoomExponent = zoomExponentTarget();
         else
             m_currentZoomExponent +=
@@ -6123,10 +6156,10 @@ void Bf2MenuMapNode::update(float delta)
         // the node's own transform, eased toward the target pose -----------------------
         // the offsets are half an 800x600 screen. getPosition()/getSize() are re-called at
         // every step rather than cached, as shipped.
-        easeToward(getPosition().y, m_field780.y + 300.0f, 0.1f, delta, -6.0f, false);
-        easeToward(getPosition().x, m_field780.x + 400.0f, 0.1f, delta, -6.0f, false);
-        easeToward(getSize().y,     m_field778.y,          0.1f, delta, -6.0f, false);
-        easeToward(getSize().x,     m_field778.x,          0.1f, delta, -6.0f, false);
+        easeToward(getPosition().y, m_field780.y + 300.0f, 0.1f, delta, -6.0f, demoSnap);
+        easeToward(getPosition().x, m_field780.x + 400.0f, 0.1f, delta, -6.0f, demoSnap);
+        easeToward(getSize().y,     m_field778.y,          0.1f, delta, -6.0f, demoSnap);
+        easeToward(getSize().x,     m_field778.x,          0.1f, delta, -6.0f, demoSnap);
 
         // has the node arrived at one of its two sizes? --------------------------------
         // each test RE-calls getSize(); the 3.0 slack is the arrival tolerance.

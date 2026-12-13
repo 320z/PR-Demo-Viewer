@@ -928,6 +928,29 @@ bool createD3DDeviceAndSwapChains(void* renderer)
         return false;
     }
 
+    // [CHOSEN, not recovered] A 32-bit desktop has no alpha channel, and the antialiased frame is
+    // where the terrain accumulates its light, the sun's visibility in alpha (Terrain::drawMain):
+    // without it the ground shows neither dynamic shadows nor its lightmap. The full-screen mode's
+    // format, A8R8G8B8, is taken when the adapter shows it in a window.
+    if (desktop.Format == D3DFMT_X8R8G8B8
+        && SUCCEEDED(b->d3d9->CheckDeviceType(b->adapter, static_cast<D3DDEVTYPE>(b->deviceType),
+                                              desktop.Format, D3DFMT_A8R8G8B8, TRUE)))
+        b->pp.BackBufferFormat = D3DFMT_A8R8G8B8;
+
+    // [CHOSEN, not recovered] Antialiasing the adapter cannot do, for colour or depth, is dropped
+    // instead of failing the device.
+    if (b->pp.MultiSampleType != D3DMULTISAMPLE_NONE &&
+        (FAILED(b->d3d9->CheckDeviceMultiSampleType(b->adapter, static_cast<D3DDEVTYPE>(b->deviceType),
+                                                    b->pp.BackBufferFormat, TRUE, b->pp.MultiSampleType, 0)) ||
+         FAILED(b->d3d9->CheckDeviceMultiSampleType(b->adapter, static_cast<D3DDEVTYPE>(b->deviceType),
+                                                    b->pp.AutoDepthStencilFormat, TRUE,
+                                                    b->pp.MultiSampleType, 0))))
+    {
+        ::renddx9abi::logf("createD3DDeviceAndSwapChains: no %dx antialiasing on this adapter, off",
+                           static_cast<int>(b->pp.MultiSampleType));
+        b->pp.MultiSampleType = D3DMULTISAMPLE_NONE;
+    }
+
     HWND hwnd = reinterpret_cast<HWND>(*b->hwndFirst);
 
     // The same CreateDevice and the same single puredevice retry as the fullscreen path, with its
@@ -975,9 +998,10 @@ bool createD3DDeviceAndSwapChains(void* renderer)
     g_primarySwapChain = swapChain0;
 
     ::renddx9abi::logf("createD3DDeviceAndSwapChains: device=0x%08X swapChain0=0x%08X "
-                       "desktop=%ux%u fmt=%d",
+                       "desktop=%ux%u fmt=%d back buffer fmt=%d",
                        ::renddx9abi::addr(b->device), ::renddx9abi::addr(swapChain0),
-                       desktop.Width, desktop.Height, static_cast<int>(desktop.Format));
+                       desktop.Width, desktop.Height, static_cast<int>(desktop.Format),
+                       static_cast<int>(b->pp.BackBufferFormat));
 
     // One additional swap chain per remaining window. i starts at 1 - swap chain 0 belongs to the
     // window the device was created against.

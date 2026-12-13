@@ -3,7 +3,7 @@
 // The bar is a strip along the bottom of the 800x600 HUD, shown while the demo controls (Q) are
 // open: -10 s, pause/play and +10 s with the time after them, the playback speeds 0.25x to 8x, each
 // team's tickets, a row of camera controls (the cinematic camera's smoothing 0 to 3, the free
-// camera's roll mode, the cinematic view), and five lanes over one track - captures, vehicles lost,
+// camera's roll mode, the cinematic view, the camera lock), the field of view's slider, and five lanes over one track - captures, vehicles lost,
 // the match's deaths, and the followed player's deaths and kills. A click on the lanes seeks there.
 // HudInformationLayer drives it through HUD variables (Demo...); both place it by
 // Game/DemoProgressBarLayout.h.
@@ -26,9 +26,11 @@ namespace hfe {
 namespace hud {
 
 const char* const demoProgressScriptName = "Menu/HUD/HudSetup/Communication/HudElementsDemoProgress.con";
-// The HUD's last layer (the spawn screen's map buttons are all it has), painted after the rest: the
-// bar covers the corner areas (health, stamina, squad) like the rest of the HUD.
-const char* const demoProgressParentNode = "TopLayerHud";
+// The HUD's last layer, painted after the rest: the bar covers the corner areas (health, stamina,
+// squad) like the rest of the HUD. OpenPR: the TopLayer root itself, not TopLayerHud - Project
+// Reality's TopLayerHud also hides on NOT GuiIndex 1500, which would take the bar with it. Each of
+// the bar's groups then tests ShowIngameHud itself (split below), as TopLayerHud would have.
+const char* const demoProgressParentNode = "TopLayer";
 
 namespace {
 
@@ -284,6 +286,18 @@ const char* const cinemaRows[] = {
     "#............#",
     "##############",
     ".............." };
+// The camera lock: a padlock, 14 x 10.
+const char* const lockRows[] = {
+    ".....####.....",
+    "....##..##....",
+    "....##..##....",
+    "..##########..",
+    "..##########..",
+    "..####..####..",
+    "..####..####..",
+    "..##########..",
+    "..##########..",
+    ".............." };
 // The cinematic camera's smoothing: a movie camera (two reels, the body, the lens hood), 14 x 10.
 const char* const cameraRows[] = {
     ".##...##......",
@@ -469,6 +483,7 @@ public:
         line(format("hudBuilder.createSplitNode\t\t%s %s", demoProgressParentNode, name.c_str()));
         line("hudBuilder.setNodeShowVariable\t\tDemoShow");
         line("hudBuilder.setNodeLogicShowVariable\tAND " + logic + " 1");
+        line("hudBuilder.setNodeLogicShowVariable\tAND ShowIngameHud 1");   // OpenPR, see above
     }
 
     std::string contents() const
@@ -596,7 +611,7 @@ std::string demoProgressScript()
                   format("DemoSpeed%dSel", i));
         s.text("DemoProgressControls", format("DemoBarSpeedLabel%d", i), label, Centre, speedLabels[i]);
     }
-    s.line("rem The cinematic camera's smoothing (0 = off), the roll mode, then the cinematic view.");
+    s.line("rem The cinematic camera's smoothing (0 = off), the roll mode, the cinematic view, then the lock.");
     s.picture("DemoProgressControls", "DemoBarCameraIcon", bar.cameraIcon, "bar_camera.dds");
     for (int i = 0; i < smoothLevels; ++i) {
         const Rect smooth = { bar.smoothX0 + i * (smoothW + smoothGap), row2Y, smoothW, buttonH };
@@ -618,6 +633,20 @@ std::string demoProgressScript()
     s.picture("DemoProgressControls", "DemoBarCinemaSel", bar.cinemaButton, "bar_selected24.dds", none,
               "DemoCinematicView");
     s.picture("DemoProgressControls", "DemoBarCinemaIcon", cinemaIconRect, "bar_cinema.dds");
+    const Rect lockIconRect = { bar.lockButton.x + 5, row2Y + 4, 14, 10 };
+    s.button("DemoProgressControls", "DemoBarLock", bar.lockButton, "bar_button24.dds", "bar_button24_hover.dds",
+             "demo.toggleCameraLock");
+    s.picture("DemoProgressControls", "DemoBarLockSel", bar.lockButton, "bar_selected24.dds", none, "DemoCamLock");
+    s.picture("DemoProgressControls", "DemoBarLockIcon", lockIconRect, "bar_lock.dds");
+    s.line("rem The field of view: its slider, with a line at the original one, and its degrees.");
+    const Rect fovMark = { fovTrack.x + fovPixel(static_cast<float>(fovOriginal)), row2Y + 2, 1, buttonH - 4 };
+    const Rect fovHandle = { fovTrack.x, row2Y + (buttonH - fovHandleH) / 2, fovHandleW, fovHandleH };
+    s.text("DemoProgressControls", "DemoBarFovLabel", fovLabel, Right, "FOV");
+    s.picture("DemoProgressControls", "DemoBarFovTrack", fovTrack, "bar_solid.dds", "0.42 0.44 0.42 0.95");
+    s.picture("DemoProgressControls", "DemoBarFovMark", fovMark, "bar_solid.dds", "0.98 0.75 0.28 1");
+    s.picture("DemoProgressControls", "DemoBarFovHandle", fovHandle, "bar_solid.dds", light1, none, "DemoFovX");
+    s.text("DemoProgressControls", "DemoBarFovValue", fovValue, Left, none, "DemoFovString");
+    s.button("DemoProgressControls", "DemoBarFov", fovArea, none, none, "demo.setFovToPointer");
     s.line("rem The view tools at the right: the map's fog (0 = the map's own, 3 = none), the followed");
     s.line("rem player's line of sight and the players through walls.");
     s.picture("DemoProgressControls", "DemoBarFogIcon", bar.fogIcon, "bar_fog.dds");
@@ -712,6 +741,7 @@ std::vector<DemoViewerHudFile> demoViewerHudFiles()
         { "bar_camera.dds", DEMO_ICON(cameraRows, light) },
         { "bar_roll.dds", DEMO_ICON(rollRows, light) },
         { "bar_cinema.dds", DEMO_ICON(cinemaRows, light) },
+        { "bar_lock.dds", DEMO_ICON(lockRows, light) },
         { "bar_fog.dds", DEMO_ICON(fogRows, light) },
         { "bar_sight.dds", DEMO_ICON(sightRows, light) },
         { "bar_walls.dds", DEMO_ICON(wallsRows, light) },

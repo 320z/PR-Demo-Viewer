@@ -39,6 +39,7 @@
 #include "IServerBrowser.h"                 // the named GameSpy lists
 #include "IServerBrowserManager.h"
 #include "../IO/File/FileManager.h"
+#include "../IO/File/Win32FileSystem.h"     // getReadableFileName - the cursor images
 #include "../IO/Console/Console.h"
 #include "../IO/Input/Input.h"
 #include "../IO/Localization/ExcelLexicon.h"
@@ -437,11 +438,11 @@ void* SwiffHost::getCursor(int which)
     if (s_cursorsLoaded)
         return m_cursors[which];
     std::string arrow = io::fileManager->fileExistsEx(std::string("menu/external/flashmenu/cursor/cursor_arrow.ani"), true);
-    m_cursors[0] = LoadCursorFromFileA(arrow.c_str());
+    m_cursors[0] = LoadCursorFromFileA(io::getReadableFileName(arrow).c_str());
     std::string busy = io::fileManager->fileExistsEx(std::string("menu/external/flashmenu/cursor/cursor_busy.ani"), true);
-    m_cursors[1] = LoadCursorFromFileA(busy.c_str());
+    m_cursors[1] = LoadCursorFromFileA(io::getReadableFileName(busy).c_str());
     std::string keybinding = io::fileManager->fileExistsEx(std::string("menu/external/flashmenu/cursor/cursor_keybinding.ani"), true);
-    m_cursors[2] = LoadImageA(GetModuleHandleA(0), keybinding.c_str(), IMAGE_CURSOR, 0, 0, LR_LOADFROMFILE | LR_SHARED);
+    m_cursors[2] = LoadImageA(GetModuleHandleA(0), io::getReadableFileName(keybinding).c_str(), IMAGE_CURSOR, 0, 0, LR_LOADFROMFILE | LR_SHARED);
     s_cursorsLoaded = true;
     return m_cursors[which];
 }

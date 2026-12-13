@@ -3,6 +3,7 @@
 #include "DemoSpectatorCamera.h"
 
 #include "DemoRecorder.h"
+#include "../DemoProgressBarLayout.h"     // [CHOSEN, not recovered] the fov slider's range
 #include "../IGame.h"
 #include "../SingletonServer.h"
 #include "../Objects/IObject.h"
@@ -81,6 +82,8 @@ const int   demoSmoothLevels = 4;
 const float demoSmoothTurn[demoSmoothLevels] = { 0.0f, 0.10f, 0.25f, 0.55f };
 const float demoSmoothMove[demoSmoothLevels] = { 0.0f, 0.18f, 0.45f, 1.00f };
 bool s_cameraRollMode = false;
+bool s_cameraLock = false;
+float s_fieldOfView = static_cast<float>(demoBar::fovOriginal);
 const float demoRollRate = 60.0f;               // degrees per second, A / D in the roll mode
 // The shipped free camera's speeds (FreeCamera.cpp registers the same variables).
 float* const g_camSlowSpeed   = Vars::getFloat("cam-slow", 0.1f);
@@ -203,9 +206,109 @@ Quat slerp(const Quat& a, Quat b, float t)
     return q;
 }
 
+// The camera lock works on rotations held in a matrix's three rows (right, up, forward).
+inline float dotRow(const Mat4& m, int row, const float v[3])
+{
+    return m.m[row * 4] * v[0] + m.m[row * 4 + 1] * v[1] + m.m[row * 4 + 2] * v[2];
+}
+
+void toAxes(const Mat4& axes, const float world[3], float out[3])
+{
+    for (int i = 0; i < 3; ++i)
+        out[i] = dotRow(axes, i, world);
+}
+
+void fromAxes(const Mat4& axes, const float local[3], float out[3])
+{
+    for (int i = 0; i < 3; ++i)
+        out[i] = local[0] * axes.m[i] + local[1] * axes.m[4 + i] + local[2] * axes.m[8 + i];
+}
+
+// Unit rows at right angles, the forward row kept: an object's rows may carry a scale.
+void squareAxes(Mat4& m)
+{
+    float f[3] = { m.m[8], m.m[9], m.m[10] };
+    normaliseVector(f);
+    float r[3] = { m.m[0], m.m[1], m.m[2] };
+    const float along = r[0] * f[0] + r[1] * f[1] + r[2] * f[2];
+    for (int i = 0; i < 3; ++i)
+        r[i] -= f[i] * along;
+    normaliseVector(r);
+    const float u[3] = { f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0] };
+    for (int i = 0; i < 3; ++i)
+    {
+        m.m[i]     = r[i];
+        m.m[4 + i] = u[i];
+        m.m[8 + i] = f[i];
+    }
+}
+
+// The orbit's eye, from its target, for a yaw and a pitch in degrees (updateLookAtMatrix), and back.
+void orbitDirection(float yaw, float pitch, float out[3])
+{
+    const float radians = 3.14159265f / 180.0f;
+    out[0] = std::cos(pitch * radians) * std::cos(yaw * radians);
+    out[1] = std::sin(pitch * radians);
+    out[2] = -std::cos(pitch * radians) * std::sin(yaw * radians);
+}
+
+void orbitAngles(const float direction[3], float& yaw, float& pitch)
+{
+    const float degrees = 180.0f / 3.14159265f;
+    pitch = clampFloat(std::asin(clampFloat(direction[1], -1.0f, 1.0f)) * degrees, -89.0f, 89.0f);
+    yaw   = std::atan2(-direction[2], direction[0]) * degrees;
+}
+
+// What a locked view turns with (see the header), with its axes and its origin: a soldier's look
+// from his eyes; in a vehicle the seat's weapon when a turning mount carries it, so a gunner's view
+// turns with his turret; else the vehicle.
+world::IObject* lockSourceOf(world::IPlayer* player, world::IObject* root, Mat4& frame, bool& onFoot)
+{
+    world::IObject* const seat = player->getVehicle();
+    onFoot = seat == player->getDefaultVehicle() && demoSoldierView(seat, frame);
+    if (onFoot)
+    {
+        squareAxes(frame);
+        return seat;
+    }
+    frame = root->getAbsoluteTransformation();
+    squareAxes(frame);
+    world::IPlayerControlObject* const control =
+        static_cast<world::IPlayerControlObject*>(seat->queryInterface(world::IID_IPlayerControlObject));
+    world::IObject* const weapon = control ? control->getActiveWeapon(0) : 0;
+    for (world::IObject* mount = weapon ? weapon->getParent() : 0; mount && mount != root; mount = mount->getParent())
+    {
+        if (!mount->getTemplate() || mount->getTemplate()->getClassID() != world::CID_RotationalBundleTemplate)
+            continue;
+        frame = weapon->getAbsoluteTransformation();
+        squareAxes(frame);
+        return weapon;
+    }
+    return root;
+}
+
+const float lockPointReach = 50.0f;               // metres the point may go from the lock's origin
+
 } // namespace
 
 DemoViewFrameHook demoViewFrameHook = 0;
+
+bool demoSoldierView(world::IObject* soldier, Mat4& view)
+{
+    if (!soldier || !soldier->getTemplate()
+        || soldier->getTemplate()->getClassID() != world::CID_SoldierTemplate)
+        return false;
+    world::Soldier* const own = static_cast<world::Soldier*>(soldier);
+    world::ICameraObject* const camera = own->getSoldierCamera();
+    world::IObject* const cameraObject =
+        camera ? static_cast<world::IObject*>(camera->queryInterface(world::IID_IObject)) : 0;
+    if (!cameraObject)
+        return false;
+    own->updateCameraTransformation();
+    view = Mat4::getIdentity();
+    view.mult(cameraObject->getRelativeTransformation(), own->getAbsoluteTransformation());
+    return true;
+}
 
 int demoCameraSmoothing()
 {
@@ -220,6 +323,31 @@ bool demoCameraRollMode()
 void setDemoCameraRollMode(bool on)
 {
     s_cameraRollMode = on;
+}
+
+bool demoCameraLock()
+{
+    return s_cameraLock;
+}
+
+void setDemoCameraLock(bool on)
+{
+    s_cameraLock = on;
+}
+
+float demoFieldOfView()
+{
+    return s_fieldOfView;
+}
+
+void setDemoFieldOfView(float degrees)
+{
+    s_fieldOfView = clampFloat(degrees, static_cast<float>(demoBar::fovMin), static_cast<float>(demoBar::fovMax));
+}
+
+float demoFieldOfViewScale()
+{
+    return s_fieldOfView / static_cast<float>(demoBar::fovOriginal);
 }
 
 void setDemoCameraSmoothing(int level)
@@ -305,6 +433,17 @@ DemoSpectatorCamera::DemoSpectatorCamera(DemoRecorder* recorder)
     m_focusSeconds     = focusMinSeconds;
     m_focusFrom        = m_transform;
     m_smoothHeight     = 0.0f;
+    m_lockApplied      = false;                 // [CHOSEN, not recovered] the camera lock
+    m_lockOnFoot       = false;
+    m_lockPlayerId     = -1;
+    m_lockTemplate     = 0;
+    m_lockSourceTemplate = 0;
+    m_lockAdjust       = m_transform;
+    m_lockFrame        = m_transform;
+    m_lockAxes         = m_transform;
+    for (int i = 0; i < 3; ++i)
+        m_lockPoint[i] = m_lockPointEased[i] = 0.0f;
+    m_lockKeyLatch     = false;
 }
 
 // [CHOSEN, not recovered] OpenBF2 addition for demo seeking: see the header. The free camera is
@@ -452,6 +591,9 @@ void DemoSpectatorCamera::handlePlayerInput(const io::PlayerInput& input, float 
                                      io::Console::ignoredString_,
                                      false, false, false, false, false);
     }
+    // [CHOSEN, not recovered] the use key locks the third-person view to what it follows
+    if (checkSingleKey(input, io::PIUse, m_lockKeyLatch) && m_mode == Mode_FollowPlayer)
+        setDemoCameraLock(!demoCameraLock());
     for (int i = 0; i < 9; ++i)
     {
         if (checkSingleKey(input, static_cast<io::PlayerInputMap>(io::PIWeaponSelect1 + i),
@@ -463,7 +605,7 @@ void DemoSpectatorCamera::handlePlayerInput(const io::PlayerInput& input, float 
     // FreeCamera::handlePlayerInput as shipped.
     if (m_mode == Mode_FreeCamera && getFreeCamera())
         driveFreeCamera(input, deltaTime, lookStep);
-    else
+    else if (m_mode != Mode_FirstPerson)          // [CHOSEN] the third-person framing waits as it was
         handleFollowInput(input, deltaTime, lookStep);
 }
 
@@ -822,13 +964,33 @@ void DemoSpectatorCamera::handleFollowInput(const io::PlayerInput& input, float 
     const float down     = mappedInput(input, io::PICrouch);
     const float sprint   = mappedInput(input, io::PISprint);
 
-    m_followDistance = (1.0f - sprint * *g_offsetSlowFactor) * -throttle * *g_offsetSpeed
-                     * deltaTime + m_followDistance;
+    const bool locked = s_cameraLock && m_lockApplied;        // [CHOSEN, not recovered]
+    if (!locked)
+        m_followDistance = (1.0f - sprint * *g_offsetSlowFactor) * -throttle * *g_offsetSpeed
+                         * deltaTime + m_followDistance;
     const float heightInput = (up - down) * 0.5f;
     m_pitch = lookY * lookStep * *g_freeCamSpeed + m_pitch;
     m_yaw   = lookX * lookStep * *g_freeCamSpeed + m_yaw;
 
-    m_followHeight = heightInput * *g_offsetSpeed * deltaTime + m_followHeight;
+    if (locked)
+    {
+        // [CHOSEN, not recovered] W/S move the locked view up and down and A/D sideways, faster from
+        // afar; the mouse wheel alone sets its distance.
+        const float step = (0.2f + 0.6f * m_followDistance) * (1.0f - sprint * *g_offsetSlowFactor) * deltaTime;
+        const float side = mappedInput(input, io::PIYaw);
+        const float lift = clampFloat(throttle + up - down, -1.0f, 1.0f);
+        float across[3];
+        float moved[3];
+        for (int i = 0; i < 3; ++i)
+            across[i] = (m_transform.m[i] * side + m_transform.m[4 + i] * lift) * step;
+        toAxes(m_lockFrame, across, moved);
+        for (int i = 0; i < 3; ++i)
+            m_lockPoint[i] = clampFloat(m_lockPoint[i] + moved[i], -lockPointReach, lockPointReach);
+    }
+    else
+    {
+        m_followHeight = heightInput * *g_offsetSpeed * deltaTime + m_followHeight;
+    }
     if (m_followHeight < -10.0f)
         m_followHeight = -10.0f;
     if (m_followHeight > 10.0f)
@@ -844,6 +1006,161 @@ void DemoSpectatorCamera::handleFollowInput(const io::PlayerInput& input, float 
     m_followDistance = clampFloat(m_followDistance, *g_offsetMinDistance, 1000.0f);
 }
 
+// [CHOSEN, not recovered] The cinematic camera eases the orbit the controls set (angles, distance,
+// height). False for a cut: the orbit is the controls' own.
+bool DemoSpectatorCamera::easeFollowOrbit()
+{
+    const int level = s_cameraSmoothing;
+    if (level == 0 || !m_smoothOrbitValid)
+    {
+        m_smoothOrbitYaw   = m_yaw;
+        m_smoothOrbitPitch = m_pitch;
+        m_smoothDistance   = m_followDistance;
+        m_smoothHeight     = m_followHeight;
+        m_smoothOrbitValid = true;
+        return false;
+    }
+    const float turn = smoothFraction(demoSmoothTurn[level], m_smoothStep);
+    const float move = smoothFraction(demoSmoothMove[level], m_smoothStep);
+    m_smoothOrbitYaw   += (m_yaw - m_smoothOrbitYaw) * turn;
+    m_smoothOrbitPitch += (m_pitch - m_smoothOrbitPitch) * turn;
+    m_smoothHeight     += (m_followHeight - m_smoothHeight) * move;
+    // The distance eases by ratio, as the mouse wheel changes it.
+    if (m_smoothDistance > 0.0f && m_followDistance > 0.0f)
+        m_smoothDistance *= std::pow(m_followDistance / m_smoothDistance, move);
+    else
+        m_smoothDistance = m_followDistance;
+    return true;
+}
+
+// [CHOSEN, not recovered] Eases the view over from where it is, like the flight of Space's focus.
+void DemoSpectatorCamera::startShortFlight()
+{
+    if (!g_system)
+        return;
+    m_focusFrom    = m_transform;
+    m_focusSeconds = focusMinSeconds;
+    m_focusStart   = g_system->getWallClockTime();
+    m_focusActive  = true;
+}
+
+// [CHOSEN, not recovered] The lock went off: the orbit's angles count from the world again, from the
+// side the view is on.
+void DemoSpectatorCamera::leaveCameraLock()
+{
+    float local[3];
+    float direction[3];
+    orbitDirection(m_yaw, m_pitch, local);
+    fromAxes(m_lockAxes, local, direction);
+    orbitAngles(direction, m_yaw, m_pitch);
+    m_lockApplied = false;
+    if (m_smoothOrbitValid)
+        startShortFlight();
+    m_smoothOrbitValid = false;
+}
+
+// [CHOSEN, not recovered] The third-person view locked to what it follows (see the header). A dead
+// player's view stays where it was until he is back.
+bool DemoSpectatorCamera::updateLockedMatrix(world::IPlayer* player, world::IObject* root)
+{
+    const bool same = m_lockApplied && m_lockPlayerId == m_currentPlayerId;
+    if (player->getIsAlive())
+    {
+        Mat4 frame;
+        bool onFoot = false;
+        world::IObject* const source = lockSourceOf(player, root, frame, onFoot);
+        if (!same || m_lockTemplate != root->getTemplate() || m_lockOnFoot != onFoot)
+        {
+            // The lock goes on, or on another player or vehicle. Going on, it leaves the view where it
+            // is; after that the view keeps its angles to what it follows, and its point too between
+            // soldiers and between the same seats of the same vehicle type.
+            const bool sameKind = m_lockApplied && m_lockOnFoot == onFoot
+                && (onFoot || (m_lockTemplate == root->getTemplate() && m_lockSourceTemplate == source->getTemplate()));
+            if (!m_lockApplied)
+            {
+                float direction[3];
+                float local[3];
+                orbitDirection(m_yaw, m_pitch, direction);
+                toAxes(frame, direction, local);
+                orbitAngles(local, m_yaw, m_pitch);
+                if (m_smoothOrbitValid && !m_focusActive)
+                    startShortFlight();               // the view takes the tilt of what it follows
+            }
+            if (!sameKind)
+            {
+                const Vec3& position = root->getAbsolutePosition();
+                const float centre[3] = { position.x - frame.m[12], position.y + m_followHeight - frame.m[13],
+                                          position.z - frame.m[14] };
+                toAxes(frame, centre, m_lockPoint);
+                m_lockAdjust = Mat4::getIdentity();
+            }
+            m_lockApplied      = true;
+            m_lockOnFoot       = onFoot;
+            m_lockPlayerId     = m_currentPlayerId;
+            m_lockTemplate     = root->getTemplate();
+            m_smoothOrbitValid = false;
+        }
+        else if (!onFoot && m_lockSource.get() && m_lockSource.get() != source)
+        {
+            // The same seat took another weapon: the same axes and point, held from the new one.
+            Mat4 was = m_lockSource.get()->getAbsoluteTransformation();
+            squareAxes(was);
+            const Mat4 adjust = m_lockAdjust;
+            Mat4 axes = was;
+            for (int row = 0; row < 3; ++row)
+                fromAxes(was, &adjust.m[row * 4], &axes.m[row * 4]);
+            for (int row = 0; row < 3; ++row)
+                toAxes(frame, &axes.m[row * 4], &m_lockAdjust.m[row * 4]);
+            const float between[3] = { was.m[12] - frame.m[12], was.m[13] - frame.m[13], was.m[14] - frame.m[14] };
+            float shift[3];
+            toAxes(axes, between, shift);
+            for (int i = 0; i < 3; ++i)
+            {
+                m_lockPoint[i]      += shift[i];
+                m_lockPointEased[i] += shift[i];
+            }
+        }
+        m_lockSource = source->getWeakPtr();
+        m_lockSourceTemplate = source->getTemplate();
+        m_lockFrame  = frame;
+        for (int row = 0; row < 3; ++row)
+            fromAxes(frame, &m_lockAdjust.m[row * 4], &m_lockFrame.m[row * 4]);
+    }
+    else if (!same)
+    {
+        return false;
+    }
+
+    if (easeFollowOrbit())
+    {
+        const float turn = smoothFraction(demoSmoothTurn[s_cameraSmoothing], m_smoothStep);
+        const float move = smoothFraction(demoSmoothMove[s_cameraSmoothing], m_smoothStep);
+        rowsFromQuat(slerp(quatFromRows(m_lockAxes), quatFromRows(m_lockFrame), turn), m_lockAxes);
+        for (int i = 0; i < 3; ++i)
+            m_lockPointEased[i] += (m_lockPoint[i] - m_lockPointEased[i]) * move;
+    }
+    else
+    {
+        m_lockAxes = m_lockFrame;
+        for (int i = 0; i < 3; ++i)
+            m_lockPointEased[i] = m_lockPoint[i];
+    }
+
+    float local[3];
+    float direction[3];
+    float point[3];
+    orbitDirection(::fmodf(m_smoothOrbitYaw, 360.0f), m_smoothOrbitPitch, local);
+    fromAxes(m_lockAxes, local, direction);
+    fromAxes(m_lockFrame, m_lockPointEased, point);
+    const Vec3 target = { m_lockFrame.m[12] + point[0], m_lockFrame.m[13] + point[1],
+                          m_lockFrame.m[14] + point[2] };
+    const Vec3 eye = { target.x + direction[0] * m_smoothDistance, target.y + direction[1] * m_smoothDistance,
+                       target.z + direction[2] * m_smoothDistance };
+    const Vec3 up = { m_lockAxes.m[4], m_lockAxes.m[5], m_lockAxes.m[6] };
+    calcLookAtMatrix(m_transform, eye, target, up);
+    return true;
+}
+
 // [PLATFORM] The ELF negates a zero x angle (-0.0f); BF2.exe passes 0.0f.
 void DemoSpectatorCamera::updateLookAtMatrix()
 {
@@ -857,30 +1174,13 @@ void DemoSpectatorCamera::updateLookAtMatrix()
     world::IObject* const root = world::getRootParent(vehicle);
     float distance = root->getVisualBoundingRadius();
 
-    // [CHOSEN, not recovered] The cinematic camera eases the orbit the controls set (angles,
-    // distance, height); the followed vehicle itself is followed as it moves.
-    const int level = s_cameraSmoothing;
-    if (level == 0 || !m_smoothOrbitValid)
-    {
-        m_smoothOrbitYaw   = m_yaw;
-        m_smoothOrbitPitch = m_pitch;
-        m_smoothDistance   = m_followDistance;
-        m_smoothHeight     = m_followHeight;
-        m_smoothOrbitValid = true;
-    }
-    else
-    {
-        const float turn = smoothFraction(demoSmoothTurn[level], m_smoothStep);
-        const float move = smoothFraction(demoSmoothMove[level], m_smoothStep);
-        m_smoothOrbitYaw   += (m_yaw - m_smoothOrbitYaw) * turn;
-        m_smoothOrbitPitch += (m_pitch - m_smoothOrbitPitch) * turn;
-        m_smoothHeight     += (m_followHeight - m_smoothHeight) * move;
-        // The distance eases by ratio, as the mouse wheel changes it.
-        if (m_smoothDistance > 0.0f && m_followDistance > 0.0f)
-            m_smoothDistance *= std::pow(m_followDistance / m_smoothDistance, move);
-        else
-            m_smoothDistance = m_followDistance;
-    }
+    // [CHOSEN, not recovered] The locked view; then the cinematic camera's easing: the followed
+    // vehicle itself is followed as it moves.
+    if (s_cameraLock && updateLockedMatrix(player, root))
+        return;
+    if (!s_cameraLock && m_lockApplied)
+        leaveCameraLock();
+    easeFollowOrbit();
 
     const float yaw   = ::fmodf(m_smoothOrbitYaw, 360.0f);
     const float pitch = ::fmodf(m_smoothOrbitPitch, 360.0f);
@@ -953,9 +1253,8 @@ bool DemoSpectatorCamera::focusPlayerInView()
     float back[3] = { eye.x - position.x, eye.y - (position.y + m_followHeight), eye.z - position.z };
     const float distance = std::sqrt(back[0] * back[0] + back[1] * back[1] + back[2] * back[2]);
     normaliseVector(back);
-    const float toDegrees = 180.0f / 3.14159265f;
-    m_pitch = clampFloat(std::asin(clampFloat(back[1], -1.0f, 1.0f)) * toDegrees, -89.0f, 89.0f);
-    m_yaw   = std::atan2(-back[2], back[0]) * toDegrees;
+    orbitAngles(back, m_yaw, m_pitch);
+    m_lockApplied = false;                        // these angles are the world's; a locked view takes them over
 
     float seconds = focusMinSeconds + distance * focusSecondsPerMetre;
     if (seconds > focusMaxSeconds)

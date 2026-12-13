@@ -15,6 +15,7 @@
 #include "../External/BFMeme/TypeDescriptor.h"
 #include "../IO/File/FileManager.h"
 #include "Font.h"
+#include "../OpenPR/OpenPR.h"
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -402,6 +403,7 @@ void Ref2System::prepareRenderView()
     // System's coordinates are centred: its bounds run from m_originX, -400 for the HUD's 800.
     meme::setVisibleSpan(this, m_originX + 0.5f * (getWidth() - hudWidth),
                          m_originX + 0.5f * (getWidth() + hudWidth));
+    ::dice::hfe::openpr::alignHudSides(*this, hudWidth);   // [CHOSEN, not recovered] OpenPR
     m_previousRenderView = static_cast<dx9rend::IRenderer*>(m_renderer)->getRenderView();
 }
 

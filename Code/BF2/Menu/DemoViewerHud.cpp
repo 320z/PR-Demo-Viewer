@@ -131,7 +131,10 @@ void changeDemoControls(Bf2HudBuilder& builder, meme::System& system)
 // vehicle sights (GuiIndex), the blinding flash, the scoreboard and levels list (Tab), setup, and
 // every Demo... variable, the demo's own. The top layer itself (TopLayerHud) stays: the bar hangs
 // on it, and the view keeps the bar.
-const char* const cinematicParents[] = { "ingamehud", "bottomleftstatic", "bottomleftanimate",
+// OpenPR: Project Reality has no IngameHud; its in-game HUD hangs on IngameHudCenter and
+// IngameHudCenterTop.
+const char* const cinematicParents[] = { "ingamehud", "ingamehudcenter", "ingamehudcentertop",
+                                         "bottomleftstatic", "bottomleftanimate",
                                          "bottomrightstatic", "bottomrightanimate", "toplayerhud" };
 const char* const cinematicKeep[] = { "guiindex", "blindinglightdamageshow", "scoreboardshow",
                                       "levelslistshow", "setupshow", "referencecrossshow" };
@@ -240,10 +243,29 @@ void listCinematicNodes(const std::string& path, int depth, std::vector<ScriptNo
     close();
 }
 
+// OpenPR: Project Reality's own message nodes, hung outside the parents above (on Chat and
+// GlobalHud): its chat and its admin and game warnings.
+struct ExtraNode { const char* parent; const char* name; };
+const ExtraNode cinematicExtraNodes[] = {
+    { "Chat", "IngameChat" },
+    { "GlobalHud", "AdminWarningDisplayLong" },
+    { "GlobalHud", "AdminWarningDisplayShort" },
+    { "GlobalHud", "GameWarning" },
+    { "GlobalHud", "GameWarningCA" },
+};
+
 void hideInCinematicView(Bf2HudBuilder& builder, meme::System& system, const std::string& hudScript)
 {
     std::vector<ScriptNode> nodes;
     listCinematicNodes(hudScript, 0, nodes);
+    // These get a NOT of their own, as OpenPR's menu script gave them: it wraps the node in a cull
+    // node of its own whatever its conditions are.
+    for (const ExtraNode& extra : cinematicExtraNodes) {
+        if (!system.findNamedObject(extra.name))
+            continue;
+        builder.setActiveObject(extra.parent, extra.name);
+        builder.setNodeLogicShowVariable("NOT", "DemoCinematicView", 1);
+    }
     for (const ScriptNode& node : nodes) {
         // AND joins the node's condition, which lives in <node>CullNode; without one the builder
         // would stop the game, so a node the scripts did not make as read is left alone.

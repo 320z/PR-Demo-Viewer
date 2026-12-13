@@ -57,6 +57,61 @@ std::wstring widenFileName(const std::string& path, bool extended)
     return widenUtf8(path);
 }
 
+// Returns an environment variable's directory with backslashes and no final separator, or empty.
+std::wstring environmentDirectory(const wchar_t* variable)
+{
+    wchar_t buffer[MAX_PATH];
+    const DWORD length = GetEnvironmentVariableW(variable, buffer, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) return std::wstring();
+    std::wstring path(buffer, length);
+    for (std::size_t i = 0; i < path.size(); ++i)
+        if (path[i] == L'/') path[i] = L'\\';
+    while (!path.empty() && path[path.size() - 1] == L'\\') path.erase(path.size() - 1);
+    return path;
+}
+
+// OPENBF2_CONTENT names a game installation that is only ever read: a relative name missing from
+// the working directory is looked up there. Nothing that writes, moves or deletes uses it.
+const std::wstring& contentDirectory()
+{
+    static const std::wstring directory = environmentDirectory(L"OPENBF2_CONTENT");
+    return directory;
+}
+
+// The same name inside the content directory, or empty when there is none to try. A full path under
+// the working directory, which is what @ROOT@ expands to, counts as a relative name.
+std::wstring contentName(const std::wstring& wide)
+{
+    if (contentDirectory().empty() || wide.empty()) return std::wstring();
+    if (wide[0] != L'\\' && wide[0] != L'/' && wide.find(L':') == std::wstring::npos)
+        return contentDirectory() + L"\\" + wide;
+
+    static std::wstring root;
+    if (root.empty())
+    {
+        wchar_t buffer[MAX_PATH];
+        const DWORD length = GetCurrentDirectoryW(MAX_PATH, buffer);
+        if (length == 0 || length >= MAX_PATH) return std::wstring();
+        root.assign(buffer, length);
+        if (root[root.size() - 1] != L'\\') root += L'\\';
+    }
+    const std::size_t start = wide.compare(0, 4, L"\\\\?\\") == 0 ? 4 : 0;
+    if (wide.size() <= start + root.size() ||
+        _wcsnicmp(wide.c_str() + start, root.c_str(), root.size()) != 0)
+        return std::wstring();
+    return contentDirectory() + L"\\" + wide.substr(start + root.size());
+}
+
+// Picks the file a read should open: the working directory's, else the content directory's.
+std::wstring readableName(const std::wstring& wide)
+{
+    const std::wstring content = contentName(wide);
+    if (content.empty() || GetFileAttributesW(wide.c_str()) != INVALID_FILE_ATTRIBUTES ||
+        GetFileAttributesW(content.c_str()) == INVALID_FILE_ATTRIBUTES)
+        return wide;
+    return content;
+}
+
 // PE 0x676990 / 0x676900 retain the original missing empty-path guard.
 std::string normalizeDirectory(std::string path)
 {
@@ -126,6 +181,9 @@ unsigned int writeTextFile(HANDLE handle, const void* source, unsigned int size)
 const std::wstring& applicationDataDirectory(bool diagnose)
 {
     static std::wstring documents;
+    // OPENBF2_HOME replaces Documents/Battlefield 2, so a program of its own keeps its own data.
+    if (documents.empty())
+        documents = environmentDirectory(L"OPENBF2_HOME");
     if (documents.empty())
     {
         wchar_t buffer[MAX_PATH];
@@ -430,6 +488,19 @@ private:
     Win32FileSystem* m_owner;          // PE +0x48
 };
 
+std::string getReadableFileName(const std::string& name)
+{
+    const std::wstring wide = widenUtf8(normalizeFileName(name));
+    const std::wstring readable = readableName(wide);
+    if (readable == wide) return name;
+    const int count = WideCharToMultiByte(CP_ACP, 0, readable.c_str(), -1, 0, 0, 0, 0);
+    if (count <= 0) return name;
+    std::string result(count, 0);
+    WideCharToMultiByte(CP_ACP, 0, readable.c_str(), -1, &result[0], count, 0, 0);
+    result.resize(count - 1);
+    return result;
+}
+
 // Reference counting destroys the object when the decremented count reaches zero.
 // Destruction is nonvirtual; the primary interface has no destructor slot.
 void Win32FileSystem::addRef()
@@ -497,6 +568,8 @@ bool Win32FileSystem::deleteFile(const std::string& name)
     FileInfo info;
     if (!getFileInfo(name, info)) return false;
     const std::string normalized = normalizeFileName(name);
+    const std::wstring own = widenFileName(normalized, true);
+    if (readableName(own) != own) return false; // Only the content directory has it: leave it alone.
     if (info.isDirectory)
     {
         std::wstring wide = widenUtf8(normalized);
@@ -521,7 +594,7 @@ bool Win32FileSystem::moveFile(const std::string& from, const std::string& to)
 bool Win32FileSystem::copyFile(const std::string& from, const std::string& to, bool failIfExists)
 {
     const std::wstring destination = widenFileName(normalizeFileName(to), true);
-    const std::wstring source = widenFileName(normalizeFileName(from), true);
+    const std::wstring source = readableName(widenFileName(normalizeFileName(from), true));
     return CopyFileW(source.c_str(), destination.c_str(), failIfExists) != 0;
 }
 
@@ -534,7 +607,7 @@ bool Win32FileSystem::readFile(const std::string& name, void* buffer, unsigned i
     bool opened = false;
     {
         const std::string normalized = normalizeFileName(name);
-        const std::wstring wide = widenFileName(normalized, true);
+        const std::wstring wide = readableName(widenFileName(normalized, true));
         if (!wide.empty())
         {
             if (stream.m_handle) CloseHandle(stream.m_handle);
@@ -663,6 +736,8 @@ IStream* Win32FileSystem::open(const std::string& name, FileMode mode, FileAcces
     std::wstring normalized = wide;
     for (std::size_t i = 0; i < normalized.size(); ++i)
         if (normalized[i] == L'/') normalized[i] = L'\\';
+    if (mode == FILEMODE_READ && access != 1 && access != 2)
+        normalized = readableName(normalized);
     if (!stream->openFile(normalized, mode, access, flags))
     {
         delete stream;
@@ -696,7 +771,7 @@ const FileInfo* findOneEntry(const std::string& name)
     if (name.empty())
         return 0;                                    // the size test, before any syscall
 
-    const std::wstring wide = widenFileName(normalizeFileName(name), true);
+    const std::wstring wide = readableName(widenFileName(normalizeFileName(name), true));
 
     WIN32_FIND_DATAW findData;
     HANDLE handle = FindFirstFileW(wide.c_str(), &findData);
@@ -845,7 +920,22 @@ int Win32FileSystem::findFiles(const std::string& path, bool recursive, std::lis
     std::wstring wide = widenFileName(normalizeDirectory(path), true);
     for (std::size_t i = 0; i < wide.size(); ++i)
         if (wide[i] == L'/') wide[i] = L'\\';
-    findFilesRecursive(wide, recursive, out, L"");
+    const std::wstring content = contentName(wide);
+    if (content.empty())
+        findFilesRecursive(wide, recursive, out, L"");
+    else
+    {
+        // The working directory's entry hides the content directory's entry of the same name.
+        std::list<FileInfo> own, installed;
+        findFilesRecursive(wide, recursive, own, L"");
+        findFilesRecursive(L"\\\\?\\" + content, recursive, installed, L"");
+        std::map<std::string, bool> seen;
+        for (std::list<FileInfo>::const_iterator it = own.begin(); it != own.end(); ++it)
+            seen[getLowerCase(it->name)] = true;
+        for (std::list<FileInfo>::const_iterator it = installed.begin(); it != installed.end(); ++it)
+            if (!seen.count(getLowerCase(it->name))) own.push_back(*it);
+        out.splice(out.end(), own);
+    }
     out.sort([](const FileInfo& a, const FileInfo& b) {
         return _stricmp(a.name.c_str(), b.name.c_str()) < 0;
     });

@@ -21,6 +21,11 @@ typedef SOCKET NativeSocketHandle;
 #else
 typedef int NativeSocketHandle;
 #endif
+
+// [CHOSEN, not recovered] This client only plays demos. Every join and every hosted game opens its
+// socket here, so refusing both keeps it off game servers, from the menu, the command line or the
+// console. A join then ends as one that got no answer.
+const bool kGameNetwork = DEDICATED != 0;
 } // anonymous namespace
 
 namespace dice {
@@ -67,6 +72,8 @@ bool SocketManager::isLinkActive()  { return true; }   // 0x847D7F0, read: `mov 
 // The socket is allocated before validation; blocking is forwarded to the socket implementation.
 ISocket* SocketManager::connect(const std::string& address, bool blocking)
 {
+    if (!kGameNetwork)
+        return 0;
     UDPSocket* socket = new UDPSocket();
     ISocket::Address peer;
     std::memset(peer.sockaddr, 0, sizeof(peer.sockaddr));
@@ -125,6 +132,8 @@ void shutdownSocketManager()
 // On failure, deletes the socket and returns null. The address string is passed by value to listen.
 ISocket* SocketManager::listen(const std::string& addressAndPort, bool b)
 {
+    if (!kGameNetwork)
+        return 0;
     UDPSocket* socket = new UDPSocket();                    // operator new(0x34), 0x847D4BE
 
     if (!socket->listen(addressAndPort, b))                 // by value - see above

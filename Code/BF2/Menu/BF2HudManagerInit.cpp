@@ -30,6 +30,7 @@
 #include "../IO/Console/Console.h"
 #include "../IO/Input/Input.h"
 #include "../IO/Input/FalconDevice.h"
+#include "../OpenPR/OpenPR.h"           // [CHOSEN, not recovered] Project Reality support
 #include <new>
 
 namespace dice { namespace hfe { namespace io { extern IBase* inputManager; } } }
@@ -185,6 +186,9 @@ bool BF2HudManager::init()
     registerHudFunctions();
     registerHudData();
     registerHudEvents();
+    // [CHOSEN, not recovered] OpenPR: PR's own HUD variables, before PR's HudSetupMain.con
+    // binds nodes to them. Inert outside the PR mod.
+    ::dice::hfe::openpr::registerHudVariables();
     if (m_field0fc) {
         ref2System->loadMenu("Menu/InGame",nullptr);
         const char* const hudScript = "Menu/HUD/HudSetup/HudSetupMain.con";

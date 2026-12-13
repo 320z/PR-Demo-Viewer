@@ -30,7 +30,7 @@ const Rect panelNode = { -1000, panel.y, 2800, panel.h };
 
 // The controls row: the speeds at the left, -10 s / pause / +10 s with the time after them, each
 // team's tickets at the right. The camera row below it, at the left: a movie camera icon, the
-// smoothing levels, the roll mode and the cinematic view.
+// smoothing levels, the roll mode, the cinematic view and the camera lock.
 const int rowY = 459;
 const int row2Y = 481;
 const int buttonH = 18;
@@ -54,6 +54,7 @@ const int smoothX0 = cameraIcon.x + cameraIcon.w + 4;
 const Rect rollButton = { smoothX0 + smoothLevels * smoothW + (smoothLevels - 1) * smoothGap + 8, row2Y,
                           24, buttonH };
 const Rect cinemaButton = { rollButton.x + rollButton.w + 4, row2Y, 24, buttonH };
+const Rect lockButton = { cinemaButton.x + cinemaButton.w + 4, row2Y, 24, buttonH };
 
 // Each team's tickets, the pair centred on the right-hand space and mirrored about its middle:
 // team 1's count then its flag, team 2's flag then its count. The flags are the scoreboard's; a
@@ -81,6 +82,33 @@ const int fogX0 = fogIcon.x + fogIcon.w + 4;
 const Rect sightButton = { fogX0 + fogLevels * smoothW + (fogLevels - 1) * smoothGap + 8, row2Y, 24,
                            buttonH };
 const Rect wallsButton = { sightButton.x + sightButton.w + 4, row2Y, 24, buttonH };
+
+// The field of view, in the middle of the camera row: its name, a slider and its value in degrees. A
+// line marks the original one, which catches the pointer this many pixels either side.
+const int fovMin = 20;
+const int fovMax = 140;
+const int fovOriginal = 90;                              // DemoConfig::renderFieldOfView's default
+const int fovSnapReach = 4;
+const Rect fovTrack = { 316, row2Y + 7, 169, 4 };
+const int fovHandleW = 5;
+const int fovHandleH = 14;
+const Rect fovLabel = { fovTrack.x - 46, text2Y, 38, 14 };
+const Rect fovValue = { fovTrack.x + fovTrack.w + 8, text2Y, 38, 14 };
+const Rect fovArea = { fovTrack.x - 6, row2Y, fovTrack.w + 12, buttonH };
+// The track's pixel of a field of view, and the field of view of a pixel, in whole degrees.
+inline int fovPixel(float degrees)
+{
+    return static_cast<int>((degrees - fovMin) * (fovTrack.w - 1) / (fovMax - fovMin) + 0.5f);
+}
+inline float fovAtPixel(int pixel)
+{
+    if (pixel < 0) pixel = 0;
+    if (pixel > fovTrack.w - 1) pixel = fovTrack.w - 1;
+    const int fromOriginal = pixel - fovPixel(static_cast<float>(fovOriginal));
+    if (fromOriginal >= -fovSnapReach && fromOriginal <= fovSnapReach)
+        return static_cast<float>(fovOriginal);
+    return static_cast<float>(fovMin + (pixel * (fovMax - fovMin) + (fovTrack.w - 1) / 2) / (fovTrack.w - 1));
+}
 
 // The track: five lanes over one band, each lane an icon at the left and a strip along the track.
 // Lanes, top to bottom: captures, vehicles lost, the match's deaths, the followed player's deaths
@@ -146,7 +174,7 @@ struct Layout
     int left, right;                         // the HUD's visible x range
     int trackX, trackWidth;
     int laneIconX, speedX0, smoothX0, fogX0;
-    Rect cameraIcon, rollButton, cinemaButton;
+    Rect cameraIcon, rollButton, cinemaButton, lockButton;
     Rect flag1, flag2, tickets1, tickets2, seekText, fogIcon, sightButton, wallsButton;
     Rect clickArea;
 };
@@ -165,6 +193,7 @@ inline Layout layoutFor(int extra)
     l.cameraIcon = movedBy(cameraIcon, -extra);
     l.rollButton = movedBy(rollButton, -extra);
     l.cinemaButton = movedBy(cinemaButton, -extra);
+    l.lockButton = movedBy(lockButton, -extra);
     l.flag1 = movedBy(flag1, extra);
     l.flag2 = movedBy(flag2, extra);
     l.tickets1 = movedBy(tickets1, extra);

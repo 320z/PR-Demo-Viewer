@@ -291,6 +291,13 @@ public:
     vc71::vector_layout* gatheredPatches() { return &gathered; }
 
     // the per-frame bodies
+    // The "terrainCuller" console properties' setters (TerrainConsole.cpp).
+    void setLodSwitchDistance(int distance);                         // the base cell size .. 1000, else ignored
+    void setLodFactor(float TerrainCuller::*factor, float value);    // one of the five switch factors
+    void setBaseCellSize(int size);                                  // a power of two, 16 .. 512 m; marks the nodes the walk pushes
+    void setStitchedLods(bool on);                                   // version >= 0x1A content only
+    void markBaseCells(TerrainCullerNode* node);
+
     void update();                                                   // 0x100E7080  slot +0x28 of Terrain calls it: LOD distance, the walk, the crack fixup
     void walkRoot(TerrainCullerNode* node);                          // 0x100E6D50  the root's sphere/corner tests, then the mode dispatch
     void walkMode3(TerrainCullerNode* parent);                       // 0x100E59A0  mode 3 (the shipped default): per child - tests, LOD, push or descend
@@ -306,7 +313,7 @@ public:
     TerrainCullerNode*    nodes;                // +0x008  nodeCount x 272 B (a count word sits ahead of them)
     int                   unresolved0C;         // +0x00C  not touched
     int                   param10;              // +0x010  1; init: 32
-    int                   param14;              // +0x014  1; init: 64 - the LOD distance floor
+    int                   param14;              // +0x014  1; init: 64 - the base cell size (the width, in metres, of the nodes drawn) and the LOD distance floor
     int                   param18;              // +0x018  100 - the LOD distance per unit of zoom (x 0.75)
     int                   lastLodDistance;      // +0x01C  not touched by the constructor; update dirties the terrain lighting when it changes
     float                 lodFactor20;          // +0x020  (0.4039..)  morph limit factors, see Terrain::applyFrameConstants
@@ -327,7 +334,7 @@ public:
     unsigned char         flag71;               // +0x071  1 - test the camera against the root's box
     unsigned char         pad72[2];
     int                   nodeCount;            // +0x074  file
-    unsigned char         versionFlag78;        // +0x078  1 when the file version >= 0x1A
+    unsigned char         versionFlag78;        // +0x078  1 when the file version >= 0x1A - stitch the LOD borders (useStitchedLods)
     unsigned char         pad79[3];
 };
 

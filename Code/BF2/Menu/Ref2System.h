@@ -60,6 +60,10 @@ public:
     float getWidthForWindow();
     void setInput(const io::GameInput& input, int user); // nonvirtual7AD360, complete320-byte copy
 
+    // [CHOSEN, not recovered] The select button (GIOk, the left mouse button) is down, for the demo
+    // bar's slider.
+    bool pointerPressed() const { return m_inputStates[0][0] != 0.0f; }
+
 private:
     // [INFERRED] nonvirtual helper names, read complete at 0x7AD450/0x7AD6D0.
     void prepareRenderView();

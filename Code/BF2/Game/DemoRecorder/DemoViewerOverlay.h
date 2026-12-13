@@ -29,6 +29,11 @@ struct DemoOverlayFrame
     int         soldierCount;
     const void* soldiers[maxSoldiers];
     float       soldierColor[maxSoldiers][4];
+
+    // The depth the world writes: 0 for the projection's own; otherwise a logarithmic depth,
+    // log2(w + 1) / log2(logDepthFar + 1), as a mod's shaders may write it (OpenPR: Project
+    // Reality's shared/realitydepth.fxh, FarPlane 10000).
+    float logDepthFar;
 };
 
 class IDemoViewerOverlay : public IBase

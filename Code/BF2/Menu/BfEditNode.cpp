@@ -125,17 +125,27 @@ TypeDescriptor* BfEditNode::getType() { return getClassType(); }
 
 // [FRONTIER] [TEMP] [CHOSEN, not recovered] Edit-node painting and pointer-event handling stop on invocation.
 // [RETIRE-WHEN: hud-edit-node-frame] Replace with complete, validated frame and pointer-event implementations.
+// [CHOSEN, not recovered] OpenPR: PR's HUD shows edit nodes (chat, commander say, squad name)
+// during demo playback, where nothing is typed. Until PE 7AAEF0 / 7AB5F0 are recovered, the
+// node draws nothing and takes no keys instead of stopping the client.
 void BfEditNode::paintSelf(System*, const NodeState*, const Rect*, const Rect*, RenderContext*)
 {
-    std::fprintf(stderr, "[FRONTIER] dice::meme::BfEditNode::paintSelf reached\n");
-    std::fflush(stderr);
-    std::abort();
+    static bool reported = false;
+    if (!reported) {
+        reported = true;
+        std::fprintf(stderr, "[FRONTIER] dice::meme::BfEditNode::paintSelf reached (OpenPR: drawn as nothing)\n");
+        std::fflush(stderr);
+    }
 }
 bool BfEditNode::onEvent1(System*, const Rect*, const NodeState*, int, int, int)
 {
-    std::fprintf(stderr, "[FRONTIER] dice::meme::BfEditNode::onEvent1 reached\n");
-    std::fflush(stderr);
-    std::abort();
+    static bool reported = false;
+    if (!reported) {
+        reported = true;
+        std::fprintf(stderr, "[FRONTIER] dice::meme::BfEditNode::onEvent1 reached (OpenPR: key ignored)\n");
+        std::fflush(stderr);
+    }
+    return false;
 }
 static_assert(sizeof(BfEditNode) == 80, "native BfEditNode storage");
 } }

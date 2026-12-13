@@ -1,12 +1,11 @@
 # Demo viewer
 
-An experimental demo viewer for the rebuilt client: client demo playback plus seeking, a progress
-bar, first-person and cinematic cameras, maps, and a few viewing aids. It lives on this branch of
-a fork and is **not proposed for merge** into OpenBF2. It is shared as a working reference.
+What the viewer adds to the engine: client demo playback plus seeking, a progress bar, first-person
+and cinematic cameras, maps, and a few viewing aids. It is not proposed for merge into OpenBF2.
 
-## Status and base
+## Base
 
-The branch sits on top of:
+It sits on top of these OpenBF2 pull requests:
 
 - **#62** (client demo playback: `feat/demo-playback`), unchanged;
 - the three console commits from **#102** (conditions, `var`/`const`/assignment, `return` and
@@ -38,6 +37,7 @@ see [HUD content](#hud-content).
 | Right mouse (alt fire) | Next camera: free → third person → first person → free |
 | Mouse, W/A/S/D, crouch/prone | Free camera: turn, fly, down/up. Shift is slow, sprint is fast |
 | Mouse wheel | Third person: follow distance |
+| E (use) | Third person: lock the view to what it follows (see below) |
 | 1-9 | Slow-motion ratios (retail) |
 | Q (commo rose) | Demo controls: restart (seeks to 0:00), 0.25x, -10 s, +10 s, and the game's other actions |
 | Map keys | Big map and minimap zoom, for the followed player |
@@ -54,8 +54,16 @@ time stay in the middle. The bar is built for the window the HUD is first drawn 
   time, and each team's tickets beside its flag (the scoreboard's; its name when the game has no
   flag for it). A seek shows "Loading..." in place of the tickets.
 - **Camera row:** the cinematic camera's smoothing (0 = off, 1 to 3; 1 at start), the roll mode
-  (A and D roll the free camera), and the cinematic view (hides the HUD, the maps and the 3D tags,
-  and keeps the sights and the bar).
+  (A and D roll the free camera), the cinematic view (hides the HUD, the maps and the 3D tags,
+  and keeps the sights and the bar), and the camera lock.
+- **Camera lock** (the padlock, or E in third person): the view turns with what it follows, so a
+  chosen angle stays on a vehicle's wheel or on a soldier's weapon. On foot it follows his aim; in a
+  vehicle, the seat's turret or, for a seat without one, the vehicle. The mouse and the wheel set the
+  angle and the distance; W/S move the camera up and down and A/D sideways.
+  The framing stays when the view goes to another soldier or to the same seat of another such vehicle. With smoothing the angle trails a little and the point stays exact.
+- **Field of view**, in the middle of the camera row: a slider from 20 to 140. Click or drag it; the
+  line on it marks the original, 90, and catches the handle. It scales each view's own field of view,
+  so a followed player's scope still zooms.
 - **View tools**, on the camera row under the tickets:
   - fog levels 0 to 3;
   - the followed player's line of sight;
@@ -104,6 +112,8 @@ The `demo.*` commands added by the viewer:
 | `demo.setCameraSmoothing <0..3>` | Cinematic camera smoothing |
 | `demo.toggleCameraRoll` | Free camera roll mode |
 | `demo.toggleCinematicView` | Cinematic view |
+| `demo.toggleCameraLock` | Third-person view locked to the followed player's aim or vehicle |
+| `demo.setFov <20..140>` | Field of view (90 = the original) |
 | `demo.setFogLevel <0..3>` | Fog level |
 | `demo.toggleSightLine` | Followed player's line of sight |
 | `demo.togglePlayersThroughWalls` | Players through walls |

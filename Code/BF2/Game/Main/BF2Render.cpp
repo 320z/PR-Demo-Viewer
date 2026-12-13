@@ -19,6 +19,7 @@
 #include "../../Core/SettingsRepostitory.h"
 #include "../Utility/BuildNrUtil.h"
 #include "../IGameLogic.h"
+#include "../VideoSettings.h"                    // IVideoSettings - a demo's start-up quality and antialiasing
 #include "../../../RendDX9Abi/DisplayModeAbi.h"
 
 // render's own collaborators.
@@ -226,12 +227,25 @@ bool BF2Render::init()
     const int width        = settings->intGet("GSWindowSizeX", 800);
     const int height       = settings->intGet("GSWindowSizeY", 600);
 
+    // [CHOSEN, not recovered] OPENBF2_BORDERLESS=1 opens the window without a frame in the desktop's
+    // top left corner. At the desktop's size it looks like full screen, and switching to another
+    // program does not lose the device.
+    const char* const borderlessSetting = std::getenv("OPENBF2_BORDERLESS");
+    const bool borderless = !fullscreen && borderlessSetting && borderlessSetting[0] == '1';
+
     if (!m_window->isCreated()
         && !m_window->createFromSettings(title.str(), width, height,
-                                         fullscreen, fullscreen, -1))
+                                         fullscreen, fullscreen || borderless, -1))
         return false;
 
     assert(m_window->getHwnd() && "window not created"); // BF2Render.cpp:188
+
+    if (borderless)
+    {
+        ::SetWindowLongA(m_window->getHwnd(), GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        ::SetWindowPos(m_window->getHwnd(), HWND_TOP, 0, 0, width, height,
+                       SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    }
 
     m_displayModeCarrier = new renddx9abi::HostDisplayMode();
     m_displayModeCarrier->fullscreen = fullscreen ? 1 : 0;
@@ -246,6 +260,17 @@ bool BF2Render::init()
     m_displayModeCarrier->depthFormats.push_back(75u); // D3DFMT_D24S8
     m_displayModeCarrier->windows.push_back(
         reinterpret_cast<void*>(m_window->getHwnd()));
+    // [CHOSEN, not recovered] A demo opened from the command line takes the antialiasing of the
+    // profile loaded at start-up ("4Samples"; "Off" reads as 0). Retail sets it on login, which a
+    // demo never reaches. The renderer drops it when the adapter cannot do it.
+    if (g_videoSettings && !settings->stringGet("GSDemo", "").empty())
+    {
+        renddx9abi::DisplayModeMultiSample sample = {};
+        sample.type = std::atoi(
+            static_cast<IVideoSettings*>(g_videoSettings)->getAntialiasing().c_str());
+        if (sample.type > 1)
+            m_displayModeCarrier->multiSamples.push_back(sample);
+    }
 #else
     vc71::vectorRef<unsigned int>(&m_displayModeCarrier->depthFormats).push_back(75u);
     void* hwnd = reinterpret_cast<void*>(m_window->getHwnd());
@@ -280,6 +305,11 @@ bool BF2Render::init()
 
     m_postProductionFrameWork = classManager->getSingleton("PostProductionFrameWork");
     classManager->unregisterSingleton("hWndBf2TempSlt");
+
+    // [CHOSEN, not recovered] The rest of that profile's video settings, for the same reason: without
+    // this a demo is drawn at the renderer's default quality whatever the profile says.
+    if (g_videoSettings && !settings->stringGet("GSDemo", "").empty())
+        static_cast<IVideoSettings*>(g_videoSettings)->apply();
 
     // Two result-discarded virtual calls at 0x4547BD/0x4547C2, preserved in order.
     (void)m_window->getHasFocus();
@@ -349,9 +379,9 @@ bool BF2Render::render(double frameTime, DemoRecorder* recorder)
             }
         }
         if (shownFov > 0.0f)
-            m_renderer->getRenderView()->setAdjustedFov(shownFov);  // +0x18, as the local path
+            m_renderer->getRenderView()->setAdjustedFov(shownFov * demoFieldOfViewScale());  // +0x18, as the local path
         else
-            m_renderer->getRenderView()->setFov(fov);              // +0x1C
+            m_renderer->getRenderView()->setFov(fov * demoFieldOfViewScale());   // +0x1C; [CHOSEN] the scale, both
         m_renderer->getRenderView()->setViewMatrix(transform.m);   // +0x60
         // [CHOSEN, not recovered] The demo config's render size (demo.renderWidth/renderHeight,
         // 400x300 = 4:3 unless the .con sets it) sets the view's aspect every frame as shipped,

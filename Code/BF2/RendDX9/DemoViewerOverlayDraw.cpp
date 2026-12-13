@@ -56,11 +56,14 @@ const float lineHalfWidthPerMetre = 0.0012f;
 const float endHalfSizePerMetre = 0.004f;
 
 // The skinning is the game's two-bone blend (SkinnedMesh.fx's skinSoldier*): the first index with
-// the vertex's weight, the second with the rest.
+// the vertex's weight, the second with the rest. The Log variants write the logarithmic depth a
+// mod's shaders may use (DemoOverlayFrame::logDepthFar), per pixel as those shaders do: c1.x is
+// 1 / log2(far + 1), c1.y how far the depth is pulled toward the camera.
 const char shaderSource[] =
     "float4 objectToClip[4] : register(c0);\n"
     "float4 bones[78] : register(c4);\n"
     "float4 colour : register(c0);\n"
+    "float4 depthParams : register(c1);\n"
     "float4 toClip(float3 p)\n"
     "{\n"
     "    float4 q = float4(p, 1.0);\n"
@@ -71,13 +74,16 @@ const char shaderSource[] =
     "{\n"
     "    return float3(dot(p, bones[bone]), dot(p, bones[bone + 1]), dot(p, bones[bone + 2]));\n"
     "}\n"
-    "float4 skinnedVS(float4 position : POSITION, float weight : BLENDWEIGHT,\n"
-    "                 float4 indices : BLENDINDICES) : POSITION\n"
+    "float4 skinnedClip(float4 position, float weight, float4 indices)\n"
     "{\n"
     "    int4 index = D3DCOLORtoUBYTE4(indices);\n"
     "    float4 p = float4(position.xyz, 1.0);\n"
-    "    float3 skinned = skin(p, index.x * 3) * weight + skin(p, index.y * 3) * (1.0 - weight);\n"
-    "    return toClip(skinned);\n"
+    "    return toClip(skin(p, index.x * 3) * weight + skin(p, index.y * 3) * (1.0 - weight));\n"
+    "}\n"
+    "float4 skinnedVS(float4 position : POSITION, float weight : BLENDWEIGHT,\n"
+    "                 float4 indices : BLENDINDICES) : POSITION\n"
+    "{\n"
+    "    return skinnedClip(position, weight, indices);\n"
     "}\n"
     "float4 lineVS(float4 position : POSITION) : POSITION\n"
     "{\n"
@@ -86,6 +92,38 @@ const char shaderSource[] =
     "float4 colourPS() : COLOR\n"
     "{\n"
     "    return colour;\n"
+    "}\n"
+    "struct LogVertex\n"
+    "{\n"
+    "    float4 position : POSITION;\n"
+    "    float w1 : TEXCOORD0;\n"
+    "};\n"
+    "LogVertex skinnedLogVS(float4 position : POSITION, float weight : BLENDWEIGHT,\n"
+    "                       float4 indices : BLENDINDICES)\n"
+    "{\n"
+    "    LogVertex v;\n"
+    "    v.position = skinnedClip(position, weight, indices);\n"
+    "    v.w1 = v.position.w + 1.0;\n"
+    "    return v;\n"
+    "}\n"
+    "LogVertex lineLogVS(float4 position : POSITION)\n"
+    "{\n"
+    "    LogVertex v;\n"
+    "    v.position = toClip(position.xyz);\n"
+    "    v.w1 = v.position.w + 1.0;\n"
+    "    return v;\n"
+    "}\n"
+    "struct LogPixel\n"
+    "{\n"
+    "    float4 colour : COLOR;\n"
+    "    float depth : DEPTH;\n"
+    "};\n"
+    "LogPixel colourLogPS(float w1 : TEXCOORD0)\n"
+    "{\n"
+    "    LogPixel p;\n"
+    "    p.colour = colour;\n"
+    "    p.depth = saturate(log2(w1) * depthParams.x) - depthParams.y;\n"
+    "    return p;\n"
     "}\n";
 
 // d3dx9_25's D3DXCompileShader and the ID3DXBuffer it answers with.
@@ -109,10 +147,13 @@ struct Resources
     IDirect3DVertexShader9* skinnedVS;
     IDirect3DVertexShader9* lineVS;
     IDirect3DPixelShader9* colourPS;
+    IDirect3DVertexShader9* skinnedLogVS;
+    IDirect3DVertexShader9* lineLogVS;
+    IDirect3DPixelShader9* colourLogPS;
     IDirect3DVertexDeclaration9* lineDeclaration;
     IDirect3DVertexBuffer9* lineBuffer;
 };
-Resources s_resources = { 0, false, 0, 0, 0, 0, 0 };
+Resources s_resources = { 0, false, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 // This frame's overlay, asked once per frame, and the soldiers' meshes noted while it drew.
 const DemoOverlayFrame* s_frame = 0;
@@ -188,7 +229,7 @@ bool ensureResources()
         return false;
     if (s_resources.device == dev)
         return s_resources.ready;
-    Resources fresh = { dev, false, 0, 0, 0, 0, 0 };
+    Resources fresh = { dev, false, 0, 0, 0, 0, 0, 0, 0, 0 };
     s_resources = fresh;
 
     HMODULE d3dx = ::GetModuleHandleA("d3dx9_25.dll");
@@ -204,20 +245,27 @@ bool ensureResources()
     D3dxBuffer* const skinned = compile(compileShader, "skinnedVS", "vs_2_0");
     D3dxBuffer* const line = compile(compileShader, "lineVS", "vs_2_0");
     D3dxBuffer* const colour = compile(compileShader, "colourPS", "ps_2_0");
-    bool ok = skinned && line && colour;
+    D3dxBuffer* const skinnedLog = compile(compileShader, "skinnedLogVS", "vs_2_0");
+    D3dxBuffer* const lineLog = compile(compileShader, "lineLogVS", "vs_2_0");
+    D3dxBuffer* const colourLog = compile(compileShader, "colourLogPS", "ps_2_0");
+    bool ok = skinned && line && colour && skinnedLog && lineLog && colourLog;
     if (ok)
         ok = SUCCEEDED(dev->CreateVertexShader(static_cast<const DWORD*>(skinned->GetBufferPointer()),
                                                &s_resources.skinnedVS))
           && SUCCEEDED(dev->CreateVertexShader(static_cast<const DWORD*>(line->GetBufferPointer()),
                                                &s_resources.lineVS))
           && SUCCEEDED(dev->CreatePixelShader(static_cast<const DWORD*>(colour->GetBufferPointer()),
-                                              &s_resources.colourPS));
-    if (skinned)
-        skinned->Release();
-    if (line)
-        line->Release();
-    if (colour)
-        colour->Release();
+                                              &s_resources.colourPS))
+          && SUCCEEDED(dev->CreateVertexShader(static_cast<const DWORD*>(skinnedLog->GetBufferPointer()),
+                                               &s_resources.skinnedLogVS))
+          && SUCCEEDED(dev->CreateVertexShader(static_cast<const DWORD*>(lineLog->GetBufferPointer()),
+                                               &s_resources.lineLogVS))
+          && SUCCEEDED(dev->CreatePixelShader(static_cast<const DWORD*>(colourLog->GetBufferPointer()),
+                                              &s_resources.colourLogPS));
+    D3dxBuffer* const buffers[6] = { skinned, line, colour, skinnedLog, lineLog, colourLog };
+    for (int i = 0; i < 6; ++i)
+        if (buffers[i])
+            buffers[i]->Release();
 
     const D3DVERTEXELEMENT9 elements[] = {
         { 0, 0, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
@@ -259,6 +307,32 @@ void setColour(const float colour[4])
     stateManagerSetPixelShaderConstantF(0, colour, 1);
 }
 
+// The world's depth is logarithmic (DemoOverlayFrame::logDepthFar).
+bool logDepth()
+{
+    return s_frame && s_frame->logDepthFar > 0.0f;
+}
+
+// The shaders for the world's depth, and the log depth's constants: pull is how far toward the
+// camera, in depth, the drawing is pulled (D3DRS_DEPTHBIAS does not reach a shader's own depth).
+void useShaders(bool skinned, float pull)
+{
+    const bool log = logDepth();
+    stateManagerSetVertexShader(skinned ? (log ? s_resources.skinnedLogVS : s_resources.skinnedVS)
+                                        : (log ? s_resources.lineLogVS : s_resources.lineVS));
+    stateManagerSetPixelShader(log ? s_resources.colourLogPS : s_resources.colourPS);
+    if (log)
+    {
+        const float params[4] = { 1.0f / std::log(s_frame->logDepthFar + 1.0f) * std::log(2.0f), pull,
+                                  0.0f, 0.0f };
+        stateManagerSetPixelShaderConstantF(1, params, 1);
+    }
+}
+
+// How far the first pass of the players through walls pulls a logarithmic depth toward the camera:
+// a few centimetres at 20 m, so that the soldiers win against their own depth.
+const float logDepthPull = 0.0002f;
+
 void drawSoldiers(const Mat4& viewProjection, bool coloured)
 {
     for (int i = 0; i < s_notedCount; ++i)
@@ -271,8 +345,7 @@ void drawSoldiers(const Mat4& viewProjection, bool coloured)
 
 void drawPlayersThroughWalls(const Mat4& viewProjection)
 {
-    stateManagerSetVertexShader(s_resources.skinnedVS);
-    stateManagerSetPixelShader(s_resources.colourPS);
+    useShaders(true, 0.0f);
     stateManagerSetRenderState(D3DRS_ZWRITEENABLE, FALSE);
     stateManagerSetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
     stateManagerSetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
@@ -298,6 +371,7 @@ void drawPlayersThroughWalls(const Mat4& viewProjection)
         stateManagerSetRenderState(D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP);
         stateManagerSetRenderState(D3DRS_DEPTHBIAS, floatBits(-0.00001f));
         stateManagerSetRenderState(D3DRS_SLOPESCALEDEPTHBIAS, floatBits(-1.0f));
+        useShaders(true, logDepthPull);
         drawSoldiers(viewProjection, false);
 
         // 2. The rest of each soldier, through everything, once per pixel: only where the stencil
@@ -311,6 +385,7 @@ void drawPlayersThroughWalls(const Mat4& viewProjection)
         stateManagerSetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_INCRSAT);
         stateManagerSetRenderState(D3DRS_DEPTHBIAS, 0);
         stateManagerSetRenderState(D3DRS_SLOPESCALEDEPTHBIAS, 0);
+        useShaders(true, 0.0f);
         drawSoldiers(viewProjection, true);
     }
     else
@@ -390,8 +465,7 @@ void drawSightLine(const Mat4& viewProjection, const Mat4& camera)
     std::memcpy(data, vertices, sizeof(vertices));
     s_resources.lineBuffer->Unlock();
 
-    stateManagerSetVertexShader(s_resources.lineVS);
-    stateManagerSetPixelShader(s_resources.colourPS);
+    useShaders(false, 0.0f);
     stateManagerSetVertexDeclaration(s_resources.lineDeclaration);
     stateManagerSetStreamSource(0, s_resources.lineBuffer, 0, 3 * sizeof(float));
     demoOverlaySetObjectToClip(viewProjection.m);
@@ -485,9 +559,9 @@ void demoOverlayDraw()
     const Mat4 camera = s_worldViewTaken ? s_worldCamera : *view->getViewMatrixPtr();
 
     float savedVertex[usedVertexRegisters * 4];
-    float savedPixel[4];
+    float savedPixel[8];
     stateManagerGetVertexShaderConstantF(0, savedVertex, usedVertexRegisters);
-    stateManagerGetPixelShaderConstantF(0, savedPixel, 1);
+    stateManagerGetPixelShaderConstantF(0, savedPixel, 2);
     IDirect3DVertexShader9* const savedVS =
         static_cast<IDirect3DVertexShader9*>(stateManagerCurrentVertexShader());
     IDirect3DPixelShader9* const savedPS =
@@ -505,7 +579,7 @@ void demoOverlayDraw()
     stateManagerPop();
 
     stateManagerSetVertexShaderConstantF(0, savedVertex, usedVertexRegisters);
-    stateManagerSetPixelShaderConstantF(0, savedPixel, 1);
+    stateManagerSetPixelShaderConstantF(0, savedPixel, 2);
     stateManagerSetVertexShader(savedVS);
     stateManagerSetPixelShader(savedPS);
 }

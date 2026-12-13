@@ -891,6 +891,53 @@ void TerrainCuller::init(Terrain* owner, int a, int b)
     param14 = b;
 }
 
+// The "terrainCuller" console properties' setters, read from the 1.50 RendDX9.dll. Levels whose
+// terrain has 4 m cells turn the stitching off and raise the base cell size: the file stores no
+// stitched index ranges for the smallest nodes, and a stitched one would draw nothing.
+
+void TerrainCuller::setLodSwitchDistance(int distance)
+{
+    if (distance < param14 || distance > 1000)
+        return;
+    terrain->m_lightingDirty = 1;
+    param18 = distance;
+}
+
+void TerrainCuller::setLodFactor(float TerrainCuller::*factor, float value)
+{
+    this->*factor = value;
+    terrain->m_lightingDirty = 1;
+}
+
+void TerrainCuller::setBaseCellSize(int size)
+{
+    if (size == param14 || size < param10
+        || static_cast<float>(size) > static_cast<float>(terrain->m_patchSize) * terrain->m_primaryWorldScale.x)
+        return;
+    if (size != 16 && size != 32 && size != 64 && size != 128 && size != 256 && size != 512)
+        return;
+    param14 = size;
+    markBaseCells(nodes);
+}
+
+// The walk pushes the nodes as wide as the base cell size and descends through the wider ones.
+void TerrainCuller::markBaseCells(TerrainCullerNode* node)
+{
+    if (!node)
+        return;
+    if (node->bounds.dirty)
+        node->bounds.refresh();
+    node->fileByteEE = node->bounds.extent.x == static_cast<float>(param14) ? 1 : 0;
+    for (int c = 0; c < 4; ++c)
+        markBaseCells(node->child[c]);
+}
+
+void TerrainCuller::setStitchedLods(bool on)
+{
+    if (terrain->m_rawHasVersion && terrain->m_rawVersion >= 0x1Au)
+        versionFlag78 = on ? 1 : 0;
+}
+
 // 0x100E3CC0, read in full: the occlusion query's reference - only
 // pre-0x18 nodes (sub_100E4690) carry one - then ~vector on the per-layer table list.
 TerrainCullerNode::~TerrainCullerNode()

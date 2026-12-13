@@ -103,6 +103,7 @@
 #include "../../Menu/ISwiffHost.h"             // PE-only load-state / rounds-left publication
 #include "../../Menu/BF2HudManager.h"          // handleEvent id 20's UAV reload reset (client arm)
 #include "../../Menu/Bf2MenuMapNode.h"
+#include "../../OpenPR/OpenPR.h"           // [CHOSEN, not recovered] Project Reality support
 #endif
 #include <cfloat>                              // FLT_EPSILON - the dynamic bundle's -1 test
 // the killPlayer slice
@@ -228,7 +229,16 @@ bool GameLogic::loadInitFile(const std::string& path)
     }
 
     std::string out;
-    io::mainConsole->run(file, "", "", "", "", "", "", "", "", out);          // +0x28
+    // [CHOSEN, not recovered] BF2 runs the script without arguments. Project Reality's levels read the
+    // game mode and the layer from arguments 7 and 8 on a client, and a layer can change the factions
+    // and with them every later template id; its servers set both from Python instead.
+    std::string mode, layer;
+    if (!isDedicated())
+    {
+        mode  = game->getCurrentMapGameMode();
+        layer = formatString("%d", game->getCurrentMapSize());
+    }
+    io::mainConsole->run(file, "", "", "", "", "", "", mode, layer, out);     // +0x28
 
     const int worldSize =
         reinterpret_cast<world::IHeightmapCluster*>(world::heightmapCluster)
@@ -2426,7 +2436,13 @@ void GameLogic::endLoadStats()
 // GSUseObjectCache disables warming, but the request map is always cleared afterward.
 void GameLogic::createPreStoredObjects()
 {
-    if (settings->boolGet(std::string("GSUseObjectCache"), true))       // +0x50
+    bool useCache = settings->boolGet(std::string("GSUseObjectCache"), true);   // +0x50
+#if !DEDICATED
+    // [CHOSEN, not recovered] OpenPR: no object cache during a PR demo (OpenPR.h says why).
+    if (useCache && openpr::demoWithoutObjectCache())
+        useCache = false;
+#endif
+    if (useCache)
     {
         m_startPreStoredNetID = io::networkManager->regressNetworkableIds();
 

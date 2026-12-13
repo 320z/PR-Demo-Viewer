@@ -7,6 +7,7 @@
 #if BF2_PLUGIN_ABI_NATIVE
 
 #include "Terrain.h"
+#include "QuadPatch.h"                            // TerrainCuller
 
 #include "../../RendDX9Abi/HfeAbi.h"
 #include "../../RendDX9Abi/PluginEntry.h"
@@ -113,6 +114,48 @@ BF2_CONSOLE_PROPERTY_FN(drawPrimaryLightmaps, bool, terrain() != 0,
 BF2_CONSOLE_PROPERTY_FN(drawSurroundingLightmaps, bool, terrain() != 0,
                         getDrawSurroundingLightmaps(), setDrawSurroundingLightmaps, kTerrainConsoleTag)
 #endif
+
+// "terrainCuller" - the culler of the loaded terrain. Without it level scripts' setUseStitchedLods
+// and baseCellSize were unknown commands, which fail silently, and terrains with 4 m cells had
+// holes where two LODs meet. cullerType (the walk mode) is not bound: only mode 3 is written.
+TerrainCuller* culler() { return terrain() ? terrain()->m_culler : 0; }
+
+void setCullerLodSwitchDistance(int v)  { culler()->setLodSwitchDistance(v); }
+void setCullerLod0SwitchStart(float v)  { culler()->setLodFactor(&TerrainCuller::lodFactor20, v); }
+void setCullerLod0SwitchStop(float v)   { culler()->setLodFactor(&TerrainCuller::lodFactor24, v); }
+void setCullerLod1SwitchStart(float v)  { culler()->setLodFactor(&TerrainCuller::lodFactor28, v); }
+void setCullerLod1SwitchStop(float v)   { culler()->setLodFactor(&TerrainCuller::lodFactor2C, v); }
+void setCullerLod2Start(float v)        { culler()->setLodFactor(&TerrainCuller::lodFactor30, v); }
+void setCullerDetailCullMaxLevel(int v) { culler()->param68 = v; }
+void setCullerBaseCellSize(int v)       { culler()->setBaseCellSize(v); }
+void setCullerUpdateLodLevel(bool on)   { culler()->flag70 = on ? 1 : 0; }
+void setCullerCheckInside(bool on)      { culler()->flag71 = on ? 1 : 0; }
+void setCullerUseStitchedLods(bool on)  { culler()->setStitchedLods(on); }
+
+BF2_CONSOLE_OBJECT("terrainCuller", 2, 0)
+
+BF2_CONSOLE_PROPERTY_FN(lodSwitchDistance, int, culler() != 0,
+                        culler()->param18, setCullerLodSwitchDistance, kTerrainConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(lod0SwitchStart, float, culler() != 0,
+                        culler()->lodFactor20, setCullerLod0SwitchStart, kTerrainConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(lod0SwitchStop, float, culler() != 0,
+                        culler()->lodFactor24, setCullerLod0SwitchStop, kTerrainConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(lod1SwitchStart, float, culler() != 0,
+                        culler()->lodFactor28, setCullerLod1SwitchStart, kTerrainConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(lod1SwitchStop, float, culler() != 0,
+                        culler()->lodFactor2C, setCullerLod1SwitchStop, kTerrainConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(lod2Start, float, culler() != 0,
+                        culler()->lodFactor30, setCullerLod2Start, kTerrainConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(detailCullMaxLevel, int, culler() != 0,
+                        culler()->param68, setCullerDetailCullMaxLevel, kTerrainConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(baseCellSize, int, culler() != 0,
+                        culler()->param14, setCullerBaseCellSize, kTerrainConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(updateLodLevel, bool, culler() != 0,
+                        culler()->flag70 != 0, setCullerUpdateLodLevel, kTerrainConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(checkInside, bool, culler() != 0,
+                        culler()->flag71 != 0, setCullerCheckInside, kTerrainConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(useStitchedLods, bool, culler() != 0,
+                        culler()->versionFlag78 != 0, setCullerUseStitchedLods, kTerrainConsoleTag)
 
 } // anonymous namespace
 

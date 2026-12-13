@@ -1081,6 +1081,8 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     for (int i = 0; i < demoSmoothButtons; ++i)
         m_demoCamSmoothSel[i] = client && demoCameraSmoothing() == i;
     m_demoCamRollMode = client && demoCameraRollMode();
+    m_demoCamLock = client && demoCameraLock();
+    updateDemoFov(client && m_state.DemoRecInterfaceShow);
     for (int i = 0; i < demoFogButtons; ++i)
         m_demoFogSel[i] = client && demoFogLevel() == i;
     m_demoSightLine = client && demoSightLine();
@@ -1309,6 +1311,29 @@ void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
                 m_demoDeathLineColor[i][c] = color[c];
         }
     }
+}
+
+// [CHOSEN, not recovered] The field of view's slider, while Q frees the pointer: a press on it takes the
+// handle to the pointer, where it stays until the button is let go, wherever the pointer goes.
+void HudInformationLayer::updateDemoFov(bool controlsOpen)
+{
+    float x = 0.0f;
+    float y = 0.0f;
+    const bool pressed = controlsOpen && demoPointerPosition(&x, &y) && hudManager->getSystem()->pointerPressed();
+    const demoBar::Rect& area = demoBar::fovArea;
+    if (!pressed)
+        m_demoFovHeld = false;
+    else if (!m_demoFovPressed && x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h)
+        m_demoFovHeld = true;
+    m_demoFovPressed = pressed;
+    if (m_demoFovHeld)
+        setDemoFieldOfView(demoBar::fovAtPixel(static_cast<int>(std::floor(x)) - demoBar::fovTrack.x));
+
+    const float degrees = demoFieldOfView();
+    m_demoFovX = demoBar::fovTrack.x + demoBar::fovPixel(degrees) - demoBar::fovHandleW / 2;
+    char text[16];
+    std::snprintf(text, sizeof(text), "%d", static_cast<int>(degrees + 0.5f));
+    updateString(&m_demoFovString, text);
 }
 
 // [CHOSEN, not recovered] While Q frees the pointer over the lanes (total > 0): the hover line (on
@@ -1581,6 +1606,10 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     m_demoTicketsShow = false;
     m_demoCinematicView = false;
     m_demoCamRollMode = false;
+    m_demoCamLock = false;
+    m_demoFovX = 0;
+    m_demoFovString = emptyString;
+    m_demoFovHeld = m_demoFovPressed = false;
     for (int i = 0; i < demoSmoothButtons; ++i)
         m_demoCamSmoothSel[i] = false;
     for (int i = 0; i < demoFogButtons; ++i)
@@ -1852,6 +1881,9 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     registerBool("DemoTicketsShow", &m_demoTicketsShow);
     registerBool("DemoCinematicView", &m_demoCinematicView);
     registerBool("DemoCamRollMode", &m_demoCamRollMode);
+    registerBool("DemoCamLock", &m_demoCamLock);
+    registerInt("DemoFovX", &m_demoFovX);
+    registerString("DemoFovString", &m_demoFovString);
     for (int i = 0; i < demoSmoothButtons; ++i)
         registerBool(formatString("DemoCamSmooth%iSel", i), &m_demoCamSmoothSel[i]);
     for (int i = 0; i < demoFogButtons; ++i)
@@ -2211,6 +2243,7 @@ HudInformationLayer::~HudInformationLayer()
     if (m_demoElapsedString != emptyString) ::operator delete(const_cast<char*>(m_demoElapsedString));
     if (m_demoTotalString != emptyString) ::operator delete(const_cast<char*>(m_demoTotalString));
     if (m_demoHoverString != emptyString) ::operator delete(const_cast<char*>(m_demoHoverString));
+    if (m_demoFovString != emptyString) ::operator delete(const_cast<char*>(m_demoFovString));
     if (m_demoSeekString != emptyWideString) ::operator delete(const_cast<wchar_t*>(m_demoSeekString));
     if (m_demoTimeString != emptyString) ::operator delete(const_cast<char*>(m_demoTimeString));
     for (int i = 0; i < demoDescLines; ++i) {

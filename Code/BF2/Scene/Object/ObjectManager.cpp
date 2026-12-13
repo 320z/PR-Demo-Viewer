@@ -65,6 +65,9 @@ extern ClassManager* classManager;
 #if !DEDICATED
 extern IBase* g_renderer;
 #endif
+#if !DEDICATED
+namespace openpr { bool demoWithoutObjectCache(); }   // OpenPR/OpenPR.h
+#endif
 
 namespace world {
 
@@ -2245,6 +2248,11 @@ IObject* ObjectManager::createObject(const IObjectTemplate* objectTemplate, unsi
     }
     if (g_objectCacheDisabled)
         useCache = false;
+#if !DEDICATED
+    // [CHOSEN, not recovered] OpenPR: no object cache during a PR demo (OpenPR.h says why).
+    if (useCache && openpr::demoWithoutObjectCache())
+        useCache = false;
+#endif
     const unsigned int cid = objectTemplate->getClassID();
     if (cid == CID_OverheadCameraTemplate || cid == CID_ZiplineTemplate || cid == CID_GrapplingHookRopeTemplate)
         useCache = false;

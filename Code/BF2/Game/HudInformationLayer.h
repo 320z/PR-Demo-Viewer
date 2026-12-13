@@ -361,6 +361,15 @@ private:
     bool m_demoCamSmoothSel[demoSmoothButtons];
     // DemoCamRollMode: the free camera's roll mode is on (A and D roll; its button is marked).
     bool m_demoCamRollMode;
+    // DemoCamLock: the third-person view turns with what it follows (its button is marked).
+    bool m_demoCamLock;
+    // The field of view's slider: DemoFovX (its handle's HUD x) and DemoFovString (its degrees). A press
+    // on it holds the handle until the button is let go.
+    int m_demoFovX;
+    const char* m_demoFovString;
+    bool m_demoFovHeld;
+    bool m_demoFovPressed;
+    void updateDemoFov(bool controlsOpen);
     // [CHOSEN, not recovered] The view tools: DemoFog%iSel, fog level i is the chosen one;
     // DemoSightLine and DemoPlayersThroughWalls, those overlays are on (their buttons are marked).
     enum { demoFogButtons = demoBar::fogLevels };

@@ -15,6 +15,9 @@
 #include "../Objects/Game/Soldier.h"
 #include "../../Core/Ids.h"
 #include "../../Scene/Object/ObjectTypes/Game/IPlayerControlObject.h"
+#if !DEDICATED
+#include "../../OpenPR/OpenPR.h"
+#endif
 #include "../../Core/ClassManager.h"
 #include "../../Core/SettingsRepostitory.h"
 #include "../../Core/SmartItf.h"
@@ -43,6 +46,9 @@ const int viewDistanceMax = 3000;
 // The overlay's colours are the bar's team colours (DemoProgressBarLayout.h), this opaque.
 const float sightAlpha = 0.95f;
 const float wallsAlpha = 0.7f;
+// OpenPR: Project Reality's shaders write a logarithmic depth up to this far plane
+// (shared/realitydepth.fxh: FarPlane 10000).
+const float prLogDepthFar = 10000.0f;
 
 bool s_sightLine = false;
 bool s_playersThroughWalls = false;
@@ -146,10 +152,8 @@ void teamColor(int team, float alpha, float out[4])
 }
 
 // Where the followed player looks from, and which way. On foot, or in a seat with no weapon of its
-// own (a passenger's): the soldier's own camera, turned by his look angles now
-// (Soldier::updateCameraTransformation, which the game runs only for the player whose view is
-// shown) and carried by the soldier - his eyes. In a seat with a weapon: that weapon. The player's
-// camera (IPlayer::getCamera) is no use here: away from the view it need not be kept up to date.
+// own (a passenger's): the soldier's eyes (demoSoldierView). In a seat with a weapon: that weapon. The player's
+// camera (IPlayer::getCamera) is no use here: away from the view it is not kept up to date.
 bool sightOrigin(world::IPlayer* player, Vec3& from, Vec3& direction)
 {
     world::IObject* const seat = player->getVehicle();
@@ -161,24 +165,9 @@ bool sightOrigin(world::IPlayer* player, Vec3& from, Vec3& direction)
     world::IObject* const seatWeapon = seatControl ? seatControl->getActiveWeapon(0) : 0;
     Mat4 view = Mat4::getIdentity();
     if (seatWeapon)
-    {
         view = seatWeapon->getAbsoluteTransformation();
-    }
-    else if (own && own->getTemplate() && own->getTemplate()->getClassID() == world::CID_SoldierTemplate)
-    {
-        world::Soldier* const soldier = static_cast<world::Soldier*>(own);
-        world::ICameraObject* const camera = soldier->getSoldierCamera();
-        world::IObject* const cameraObject =
-            camera ? static_cast<world::IObject*>(camera->queryInterface(world::IID_IObject)) : 0;
-        if (!cameraObject)
-            return false;
-        soldier->updateCameraTransformation();
-        view.mult(cameraObject->getRelativeTransformation(), soldier->getAbsoluteTransformation());
-    }
-    else
-    {
+    else if (!demoSoldierView(own, view))
         return false;
-    }
     from.x = view.m[12];
     from.y = view.m[13];
     from.z = view.m[14];
@@ -284,6 +273,11 @@ void updateDemoViewerOverlay(int followedPlayerId, bool firstPerson)
         listSoldiers(followedPlayerId, firstPerson);
     else
         s_frame.soldierCount = 0;
+#if !DEDICATED
+    s_frame.logDepthFar = openpr::isActive() ? prLogDepthFar : 0.0f;
+#else
+    s_frame.logDepthFar = 0.0f;
+#endif
     s_framePublished = true;
 }
 

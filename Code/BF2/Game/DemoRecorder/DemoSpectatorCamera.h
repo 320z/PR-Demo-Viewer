@@ -14,7 +14,7 @@ namespace dice {
 namespace hfe {
 
 namespace io { class IStream; class PlayerInput; }
-namespace world { class FreeCamera; class IObject; class IPlayer; }
+namespace world { class FreeCamera; class IObjectTemplate; class IObject; class IPlayer; }
 
 class DemoRecorder;
 
@@ -178,6 +178,30 @@ public:
     float  m_focusSeconds;
     Mat4   m_focusFrom;
 
+    // [CHOSEN, not recovered] OpenBF2 addition: the third-person view locked to what it follows
+    // (demoCameraLock). The orbit's angles then count from the axes of the followed thing - a
+    // soldier's look, or in a vehicle the seat's turret weapon, or the vehicle when the seat has
+    // none - so the view turns with it, and the orbit is about a point fixed to it that W/S (up and
+    // down) and A/D (sideways) move. The point follows exactly; the axes are eased at a smoothing level
+    // above 0. Where the axes change under the view (another weapon of the same seat), m_lockAdjust
+    // takes up the difference, so the view does not move.
+    bool updateLockedMatrix(world::IPlayer* player, world::IObject* root);
+    void leaveCameraLock();
+    void startShortFlight();
+    bool easeFollowOrbit();
+    bool  m_lockApplied;                              // m_yaw and m_pitch count from the lock's axes
+    bool  m_lockOnFoot;
+    int   m_lockPlayerId;
+    const world::IObjectTemplate* m_lockTemplate;     // the root's; only compared
+    WeakPtr<world::IObject> m_lockSource;             // the object the axes come from
+    const world::IObjectTemplate* m_lockSourceTemplate;
+    Mat4  m_lockAdjust;                               // the lock's axes in the source's
+    Mat4  m_lockFrame;                                // the lock's axes and origin, last seen alive
+    Mat4  m_lockAxes;                                 // the axes, eased
+    float m_lockPoint[3];                             // in the lock's axes, from its origin
+    float m_lockPointEased[3];
+    bool  m_lockKeyLatch;
+
 private:
     DemoSpectatorCamera(const DemoSpectatorCamera&);       // not in the binary; not generated
     DemoSpectatorCamera& operator=(const DemoSpectatorCamera&);
@@ -196,6 +220,21 @@ extern DemoViewFrameHook demoViewFrameHook;
 // demo.toggleCameraRoll and the progress bar's button switch it.
 bool demoCameraRollMode();
 void setDemoCameraRollMode(bool on);
+// [CHOSEN, not recovered] The third-person view locked to what it follows: demo.toggleCameraLock, the
+// use key (E) in that view and the progress bar's button switch it.
+bool demoCameraLock();
+// [CHOSEN, not recovered] The demo's field of view, in the degrees of DemoConfig::renderFieldOfView,
+// from demoBar::fovMin to fovMax; at fovOriginal every view keeps its own. The scale applies to each
+// view's own field of view, so a followed player's zoom still zooms. demo.setFov and the progress
+// bar's slider set it.
+float demoFieldOfView();
+void setDemoFieldOfView(float degrees);
+float demoFieldOfViewScale();
+void setDemoCameraLock(bool on);
+// [CHOSEN, not recovered] A soldier's eyes: his own camera, turned by his look angles now
+// (Soldier::updateCameraTransformation, which the game runs only for the player whose view is shown)
+// and carried by him. False when the object is no soldier or has no camera.
+bool demoSoldierView(world::IObject* soldier, Mat4& view);
 
 } // namespace hfe
 } // namespace dice

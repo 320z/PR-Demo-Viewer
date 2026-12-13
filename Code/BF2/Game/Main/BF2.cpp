@@ -35,7 +35,6 @@ namespace memory { void memory_update_modules(const char*) { } }
 #  include "BF2Window.h"                             // the game window at BF2Engine+0x10
 #  if !DEDICATED
 #    include <dbghelp.h>                             // EnumerateLoadedModules (client only)
-#    include <psapi.h>                               // EnumProcesses / EmptyWorkingSet (client only)
 #    include "../../Sound/BfSound.h"                 // g_bfSound - the focus-loss mute
 #    include "../../Sound/NullSound.h"               // ISoundEngine::setMasterVolume
 #    include "../../Menu/IMenuLogic.h"               // menuLogic - the active menu
@@ -89,7 +88,6 @@ static void allowAccessibilityShortcutKeys(bool allow);
 static void restoreDesktopSettings();
 #  if !DEDICATED
 static BOOL CALLBACK lockLoadedModule(PCSTR moduleName, ULONG moduleBase, ULONG moduleSize, PVOID userContext);
-static void trimOtherProcessesAndFileCache();
 static int  bf2MessageHandler(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 #  endif
 #endif
@@ -118,11 +116,11 @@ bool BF2::init(const std::string& commandLine)
         return false;
 
 #if defined(_WIN32) && !DEDICATED
-    // Client only (BF2.exe 0x401E9A; the dedicated PE imports neither EnumerateLoadedModules nor
-    // EnumProcesses): lock every loaded module's pages, then empty every other process's working
-    // set and flush the system file cache. Unconditional: the `lockMemory 0` option does not gate this.
+    // Client only (BF2.exe 0x401E9A; the dedicated PE does not import EnumerateLoadedModules): lock
+    // every loaded module's pages. Unconditional: the `lockMemory 0` option does not gate this.
+    // [CHOSEN, not recovered] BF2 then opens every other process to empty its working set, and flushes
+    // the system file cache. A demo viewer has no business touching other programs, so that is left out.
     EnumerateLoadedModules(GetCurrentProcess(), lockLoadedModule, 0);
-    trimOtherProcessesAndFileCache();
 #endif
     memory::memory_update_modules();
 
@@ -292,101 +290,13 @@ static void restoreDesktopSettings()
 }
 
 #if !DEDICATED
-// the memory-locking trio of BF2::init (client only)
+// the memory locking of BF2::init (client only)
 
 // . The IDB named it after its use: every loaded module's pages get locked.
 static BOOL CALLBACK lockLoadedModule(PCSTR /*moduleName*/, ULONG moduleBase, ULONG moduleSize, PVOID /*userContext*/)
 {
     VirtualLock(reinterpret_cast<LPVOID>(moduleBase), moduleSize);
     return TRUE;
-}
-
-// . The SDK's SetPrivilege shape: look the luid up, adjust with the attribute
-// cleared to learn the previous state, then adjust the previous state with the attribute set or
-// cleared. [INFERRED] name.
-static BOOL enablePrivilege(HANDLE token, LPCSTR privilegeName, bool enable)
-{
-    TOKEN_PRIVILEGES newState;
-    TOKEN_PRIVILEGES previousState;
-    LUID  luid;
-    DWORD returnLength = sizeof(TOKEN_PRIVILEGES);
-    if (!LookupPrivilegeValueA(0, privilegeName, &luid))
-        return FALSE;
-    newState.PrivilegeCount           = 1;
-    newState.Privileges[0].Luid       = luid;
-    newState.Privileges[0].Attributes = 0;
-    if (!AdjustTokenPrivileges(token, FALSE, &newState, sizeof(TOKEN_PRIVILEGES), &previousState, &returnLength))
-        return FALSE;
-    previousState.PrivilegeCount           = 1;
-    previousState.Privileges[0].Luid       = luid;
-    previousState.Privileges[0].Attributes = enable ? SE_PRIVILEGE_ENABLED : 0;
-    return AdjustTokenPrivileges(token, FALSE, &previousState, returnLength, 0, 0);
-}
-
-typedef LONG (WINAPI* NtQuerySystemInformationFn)(ULONG, PVOID, ULONG, PULONG);
-typedef LONG (WINAPI* NtSetSystemInformationFn)(ULONG, PVOID, ULONG);
-
-// . NtQuerySystemInformation / NtSetSystemInformation(SystemFileCacheInformation =
-// 21) with both working-set bounds -1 - the "flush the system file cache" trick, which needs
-// SeIncreaseQuotaPrivilege. Two shipped quirks kept: the token is not closed on the successful
-// path, and the failure text goes to stdout, which a GUI image has no console for. [INFERRED] name.
-static void flushSystemFileCache()
-{
-    static NtSetSystemInformationFn   s_ntSetSystemInformation;
-    static NtQuerySystemInformationFn s_ntQuerySystemInformation;
-
-    s_ntSetSystemInformation = reinterpret_cast<NtSetSystemInformationFn>(
-        GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtSetSystemInformation"));
-    if (!s_ntSetSystemInformation)
-        return;
-    s_ntQuerySystemInformation = reinterpret_cast<NtQuerySystemInformationFn>(
-        GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQuerySystemInformation"));
-    if (!s_ntQuerySystemInformation)
-        return;
-
-    HANDLE token;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token))  // 0x28
-    {
-        printf("You do not have the necessary privilege to run this program\n");
-        return;
-    }
-    if (!enablePrivilege(token, "SeIncreaseQuotaPrivilege", true))
-    {
-        CloseHandle(token);
-        return;
-    }
-
-    ULONG fileCacheInformation[9];                  // SYSTEM_FILECACHE_INFORMATION, 36 bytes
-    ULONG returnLength;
-    if (s_ntQuerySystemInformation(21, fileCacheInformation, sizeof(fileCacheInformation), &returnLength) == 0)
-    {
-        fileCacheInformation[3] = static_cast<ULONG>(-1);     // MinimumWorkingSet
-        fileCacheInformation[4] = static_cast<ULONG>(-1);     // MaximumWorkingSet
-        s_ntSetSystemInformation(21, fileCacheInformation, sizeof(fileCacheInformation));
-    }
-}
-
-// . Every other process gets its working set emptied, then the file cache goes.
-static void trimOtherProcessesAndFileCache()
-{
-    DWORD processIds[1024];
-    DWORD bytesReturned;
-    if (!EnumProcesses(processIds, sizeof(processIds), &bytesReturned))
-        return;
-    const unsigned int count = bytesReturned / sizeof(DWORD);
-    for (unsigned int i = 0; i < count; ++i)
-    {
-        const DWORD processId = processIds[i];
-        if (processId == GetCurrentProcessId())
-            continue;
-        HANDLE process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA | PROCESS_VM_READ, FALSE, processId);   // 0x510
-        if (process)
-        {
-            EmptyWorkingSet(process);
-            CloseHandle(process);
-        }
-    }
-    flushSystemFileCache();
 }
 
 // the two key rings (declared in BF2.h)

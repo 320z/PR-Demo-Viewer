@@ -9,6 +9,9 @@
                                     // extractFilePath, extractFileName, equalsIgnoreCase,
                                     // getEmptyString
 #include "../Stream/MemStream.h"    // IMemStream - the small-file open target
+#if defined(_WIN32)
+#include "Win32FileSystem.h"        // getReadableFileName
+#endif
 
 #include <cstring>                  // memset, memcpy
 
@@ -81,7 +84,11 @@ ZipArchive::FileHandle::~FileHandle()
 // name; only on success is the 64 KB staging buffer allocated.
 bool ZipArchive::FileHandle::init(const std::string& archiveName)
 {
+#if defined(_WIN32)
+    fileHandle = unzOpen(getReadableFileName(archiveName).c_str());
+#else
     fileHandle = unzOpen(archiveName.c_str());
+#endif
     if (!fileHandle)
         return false;
 

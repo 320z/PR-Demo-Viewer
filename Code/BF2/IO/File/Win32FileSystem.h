@@ -95,6 +95,10 @@ private:
     std::list<Notification> m_notifications;                         // retail +0x3C
 };
 
+// The name to hand a C run-time open that bypasses the filesystem: the same file open() would read,
+// content directory included (see OPENBF2_CONTENT in the .cpp). In the process's ANSI code page when
+// it comes from the content directory, unchanged otherwise.
+std::string getReadableFileName(const std::string& name);
 
 } // namespace io
 } // namespace hfe

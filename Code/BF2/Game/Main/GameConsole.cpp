@@ -256,6 +256,13 @@ void demoSetCameraSmoothing(int level) { setDemoCameraSmoothing(level); }
 void demoToggleCinematicView() { setDemoCinematicView(!demoCinematicView()); }
 // demo.toggleCameraRoll: the free camera's roll mode (A and D roll instead of moving sideways).
 void demoToggleCameraRoll() { setDemoCameraRollMode(!demoCameraRollMode()); }
+// demo.toggleCameraLock: the third-person view turns with the followed player's aim or vehicle.
+void demoToggleCameraLock() { setDemoCameraLock(!demoCameraLock()); }
+// demo.setFov <20..140>: the field of view, 90 = each view's own. demo.setFovToPointer is the slider's
+// click; the slider follows the pointer by itself (HudInformationLayer::updateDemoFov), and its button
+// only keeps the click from reaching anything else.
+void demoSetFov(float degrees) { setDemoFieldOfView(degrees); }
+void demoSetFovToPointer() {}
 // demo.setFogLevel <0..3>: the map's own fog (0), thinner and farther (1, 2), none (3);
 // demo.toggleSightLine: the followed player's line of sight; demo.togglePlayersThroughWalls: the
 // soldiers drawn through walls in their team's colour (DemoRecorder/DemoViewerOverlay.h).
@@ -284,6 +291,11 @@ BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setCameraSmoothing, demoSetCameraSmoothing, q
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCinematicView, demoToggleCinematicView, queryGameClient() != 0,
                                    kGameConsoleTag)
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCameraRoll, demoToggleCameraRoll, queryGameClient() != 0,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCameraLock, demoToggleCameraLock, queryGameClient() != 0,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setFov, demoSetFov, queryGameClient() != 0, float, kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(setFovToPointer, demoSetFovToPointer, queryGameClient() != 0,
                                    kGameConsoleTag)
 BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setFogLevel, demoSetFogLevel, queryGameClient() != 0, int,
                                    kGameConsoleTag)
