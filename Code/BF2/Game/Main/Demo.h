@@ -45,6 +45,8 @@ public:
     void   updateTicks(float* timeStep, int* tickCount,         //    depth 5  [CHOSEN void]
                        int* playbackTicks, float* playbackStep, //   out-param names [INFERRED]
                        const TickCalculator* engineCalc);
+    // [CHOSEN, not recovered] Playback samples the controls once a frame (see the body).
+    void   overrideInputRate(int* inputTicks, float* inputStep);
     void   handlePlayerInput(int simulationRate);               //    depth 7  [CHOSEN void]
     bool   endMainLoop(BF2Render*, bool quit);                  //   depth 8  [CHOSEN bool]
                                                                 //   returns true when the demo wants shutdown
@@ -74,6 +76,8 @@ private:
     TimeDemoStats*  timeDemoStats;      // +0x0C  only non-null during a timedemo playback
     bool            isPlayback;         // +0x10  set only by playDemo(config); makes stop() skip
                                         //        writeEndOfStream
+    double          inputClock;         // [CHOSEN, not recovered] wall clock of the last sample, or -1
+    float           inputStep;          // [CHOSEN, not recovered] seconds the last sample covers
 };
 
 } // namespace hfe

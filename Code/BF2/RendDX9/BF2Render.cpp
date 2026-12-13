@@ -2143,9 +2143,11 @@ bool Renderer::renderFrame(double time, float deltaTime)
 
             if (self[1693] && m_objectDrawer)
             {
-                typedef void (__fastcall* TimeFn)(void*, void*, float);
-                reinterpret_cast<TimeFn>((*reinterpret_cast<void***>(m_objectDrawer))[6])(
-                    m_objectDrawer, 0, timeF);
+                // Slot 6 takes nothing: an argument here stays on the stack, and an optimised
+                // build then returns from this function with the caller's registers wrong.
+                typedef void (__fastcall* PassFn)(void*, void*);
+                reinterpret_cast<PassFn>((*reinterpret_cast<void***>(m_objectDrawer))[6])(
+                    m_objectDrawer, 0);
             }
 
             renderQueueFlush(0x30, 1);                       // RSMTZOnly

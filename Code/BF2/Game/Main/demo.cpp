@@ -64,6 +64,8 @@ Demo::Demo()
     demoRecorder   = 0;
     timeDemoStats  = 0;
     isPlayback     = false;
+    inputClock     = -1.0;                                  // [CHOSEN, not recovered]
+    inputStep      = 1.0f / 30.0f;
 }
 
 Demo::~Demo()                                   //  (D2) / 0x81415D0 (D1); no D0 - non-virtual
@@ -351,6 +353,22 @@ bool Demo::isSeeking() const
     return demoRecorder && demoRecorder->isSeeking();
 }
 
+// [CHOSEN, not recovered] Retail samples the controls on the demo's 30 Hz calculator, so the free
+// camera and the orbit moved in steps of 1/30 s while everything else in the view moved every
+// frame. An interactive playback takes one sample a frame, covering the time since the last one.
+void Demo::overrideInputRate(int* inputTicks, float* inputStepOut)
+{
+    if (!demoRecorder || !demoRecorder->isOpenForPlayback()
+        || demoRecorder->isRenderingToFile() || demoRecorder->isRenderingSound())
+        return;
+    const double now = g_system->getWallClockTime();
+    const double elapsed = inputClock >= 0.0 ? now - inputClock : tickCalculator->tickLength;
+    inputClock = now;
+    inputStep  = static_cast<float>(elapsed < 1.0e-4 ? 1.0e-4 : (elapsed > 1.0 / 15.0 ? 1.0 / 15.0 : elapsed));
+    *inputTicks   = 1;
+    *inputStepOut = inputStep;
+}
+
 void Demo::handlePlayerInput(int simulationRate)
 {
     if (!demoRecorder)
@@ -360,9 +378,15 @@ void Demo::handlePlayerInput(int simulationRate)
         || demoRecorder->isOpenForPlayback())
     {
         float t = tickCalculator->tickLength;
+        // [CHOSEN, not recovered] the sample's own time for the keys. The mouse axes carry the
+        // sample's whole movement, whatever its length, and keep the shipped 1/30 s factor.
+        float held = demoRecorder->isRenderingToFile() || demoRecorder->isRenderingSound() ? t : inputStep;
         if (*g_demo_useSlomoCam > 0.0f && simulationRate > 0)   // strict >, float deref; 0x814306B/8C
+        {
             t = t * (float(simulationRate) / 100.0f);       // ..A0
-        demoRecorder->handlePlayerInput(t);                 // tail call, 0x8143085
+            held = held * (float(simulationRate) / 100.0f);
+        }
+        demoRecorder->handlePlayerInput(held, t);           // tail call, 0x8143085
     }
 }
 

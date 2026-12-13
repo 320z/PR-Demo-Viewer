@@ -421,7 +421,8 @@ bool DemoSpectatorCamera::checkSingleKey(const io::PlayerInput& input, io::Playe
     return false;
 }
 
-void DemoSpectatorCamera::handlePlayerInput(const io::PlayerInput& input, float deltaTime)
+void DemoSpectatorCamera::handlePlayerInput(const io::PlayerInput& input, float deltaTime,
+                                            float lookStep)
 {
     if (!ensureCamerasCreated())
         return;
@@ -461,9 +462,9 @@ void DemoSpectatorCamera::handlePlayerInput(const io::PlayerInput& input, float 
     // [CHOSEN, not recovered] the free camera is driven here (driveFreeCamera), not by
     // FreeCamera::handlePlayerInput as shipped.
     if (m_mode == Mode_FreeCamera && getFreeCamera())
-        driveFreeCamera(input, deltaTime);
+        driveFreeCamera(input, deltaTime, lookStep);
     else
-        handleFollowInput(input, deltaTime);
+        handleFollowInput(input, deltaTime, lookStep);
 }
 
 bool DemoSpectatorCamera::nextCamera()
@@ -802,7 +803,8 @@ void DemoSpectatorCamera::syncFirstPersonView()
 }
 
 // [PLATFORM] BF2.exe multiplies the same factors in another order; the ELF's order is kept.
-void DemoSpectatorCamera::handleFollowInput(const io::PlayerInput& input, float deltaTime)
+void DemoSpectatorCamera::handleFollowInput(const io::PlayerInput& input, float deltaTime,
+                                            float lookStep)
 {
     if (*g_360capture != 0)
     {
@@ -823,8 +825,8 @@ void DemoSpectatorCamera::handleFollowInput(const io::PlayerInput& input, float 
     m_followDistance = (1.0f - sprint * *g_offsetSlowFactor) * -throttle * *g_offsetSpeed
                      * deltaTime + m_followDistance;
     const float heightInput = (up - down) * 0.5f;
-    m_pitch = lookY * deltaTime * *g_freeCamSpeed + m_pitch;
-    m_yaw   = lookX * deltaTime * *g_freeCamSpeed + m_yaw;
+    m_pitch = lookY * lookStep * *g_freeCamSpeed + m_pitch;
+    m_yaw   = lookX * lookStep * *g_freeCamSpeed + m_yaw;
 
     m_followHeight = heightInput * *g_offsetSpeed * deltaTime + m_followHeight;
     if (m_followHeight < -10.0f)
@@ -1001,7 +1003,8 @@ void DemoSpectatorCamera::applyFocusTransition(double now)
 // step, as shipped (no roll; over the top it goes upside down); in the roll mode A and D roll it
 // at demoRollRate degrees per second and nothing levels it. The cinematic camera eases the turn
 // rates and the speeds, never the place or the direction, so a fast turn of any size stays exact.
-void DemoSpectatorCamera::driveFreeCamera(const io::PlayerInput& input, float deltaTime)
+void DemoSpectatorCamera::driveFreeCamera(const io::PlayerInput& input, float deltaTime,
+                                          float lookStep)
 {
     world::FreeCamera* const freeCamera = getFreeCamera();
     if (!freeCamera || deltaTime <= 0.0f)
@@ -1032,7 +1035,8 @@ void DemoSpectatorCamera::driveFreeCamera(const io::PlayerInput& input, float de
     const float metres = speed * 20.0f;
 
     // What the controls ask, then eased toward it.
-    const float turn[3] = { lookX * 100.0f, lookY * 100.0f, rollMode ? -side * demoRollRate : 0.0f };
+    const float lookRate = 100.0f * lookStep / deltaTime;      // the sample's whole mouse movement as a rate
+    const float turn[3] = { lookX * lookRate, lookY * lookRate, rollMode ? -side * demoRollRate : 0.0f };
     const float move[3] = { rollMode ? 0.0f : side * metres, forward * metres,
                             (up ? metres : 0.0f) - (down ? metres : 0.0f) };
     const int level = s_cameraSmoothing;

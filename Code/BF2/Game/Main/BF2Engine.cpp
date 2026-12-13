@@ -1431,7 +1431,14 @@ bool BF2Engine::initEngine()
     if (!isDedicated())
     {
         if (IBase* host = classManager->getSingleton("SwiffHost"))
+        {
             static_cast<ui::ISwiffHost*>(host)->init(); // +0x10
+            // [CHOSEN, not recovered] Retail tells the host the screen's size when the login changes
+            // the resolution. This build keeps the window it opened with, so the host is told here:
+            // otherwise the loading screen stays at 800x600 in the corner of a larger window.
+            static_cast<ui::ISwiffHost*>(host)->setViewportSize(
+                settings->intGet("GSWindowSizeX", 800), settings->intGet("GSWindowSizeY", 600)); // +0x1D8
+        }
     }
 #endif
     if (!bf2EngineSetup->initNetwork())
@@ -1665,7 +1672,12 @@ bool BF2Engine::mainLoop()
     if (!isMoviePlaying() && game)
     {
         if (!getMenuActive())
-            updateInput(renderTicks, renderDt);                    //  (render counts)
+        {
+            int   inputTicks = renderTicks;
+            float inputDt    = renderDt;
+            demo->overrideInputRate(&inputTicks, &inputDt);        // [CHOSEN, not recovered] playback: every frame
+            updateInput(inputTicks, inputDt);                      //  (render counts)
+        }
     }
     if (!isMoviePlaying())
     {
@@ -2405,7 +2417,12 @@ bool BF2Engine::startMission(const std::string& map, const std::string& /*mode -
 // . Ends the game only if a demo is actually playing (IGame +0xE0, isPlayingDemo).
 void BF2Engine::shutdownDemo()
 {
-    if (game && game->isPlayingDemo())
+    if (!game || !game->isPlayingDemo())
+        return;
+    // [CHOSEN, not recovered] A demo opened with +demo came from no menu, so its Quit closes the program.
+    if (!settings->stringGet("GSDemo", "").empty())
+        quitNextFrameFlag = true;
+    else
         shutdownGame(true);
 }
 
@@ -2587,7 +2604,13 @@ void BF2Engine::renderMenu(int renderTicks, float renderDt, double wallDelta, bo
         case 5:  parseParameters(event.args[0]); break;
         case 6:  g_bfSound->playSound(event.args[0]); break;          // IBfSound +0x2C
         case 7:  hostServer(event.args[0], event.args[1]); break;
-        case 8:  deactivateMenu(); shutdownGame(true); break;
+        case 8:
+            deactivateMenu();
+            if (game && game->isPlayingDemo())
+                shutdownDemo();             // [CHOSEN, not recovered] retail: shutdownGame(true) here too
+            else
+                shutdownGame(true);
+            break;
         case 9:  deactivateMenu(); break;
         case 10: browseModHomepage(event.args[0]); break;
         case 11: activateMod(event.args[0]); break;

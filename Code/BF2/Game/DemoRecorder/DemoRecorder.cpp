@@ -687,19 +687,20 @@ void DemoRecorder::addPlayerInput(const io::PlayerInput& input)
 }
 
 // The shipped loop recounts the list on every pass.
-void DemoRecorder::handlePlayerInput(float deltaTime)
+void DemoRecorder::handlePlayerInput(float deltaTime, float lookStep)
 {
     while (playerInputs.size() != 0)
     {
-        internalHandlePlayerInput(playerInputs.front(), deltaTime);
+        internalHandlePlayerInput(playerInputs.front(), deltaTime, lookStep);
         playerInputs.erase(playerInputs.begin());
     }
 }
 
-void DemoRecorder::internalHandlePlayerInput(const io::PlayerInput& input, float deltaTime)
+void DemoRecorder::internalHandlePlayerInput(const io::PlayerInput& input, float deltaTime,
+                                             float lookStep)
 {
     if (demoSpectatorCamera && !inputSuppressed)
-        demoSpectatorCamera->handlePlayerInput(input, deltaTime);
+        demoSpectatorCamera->handlePlayerInput(input, deltaTime, lookStep);
 }
 
 void DemoRecorder::getPlaybackMatrixAndFOV(Mat4* out, float* fov)

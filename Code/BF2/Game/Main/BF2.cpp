@@ -579,6 +579,16 @@ static int __stdcall bf2Main(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR
 #if !DEDICATED
     if (Window* window = bf2Engine->getWindow())    // absent from the dedicated PE
         window->removeMessageHandler(bf2MessageHandler);    // slot +0x34
+
+    // [CHOSEN, not recovered] Quitting a demo (+demo) ends the process as closing its window does
+    // (handleInGameWinMessages): the desktop settings go back and the engine is not torn down.
+    // Parts of that teardown are not recovered, and it would end in an abort. Nothing waits to be
+    // saved, and TerminateProcess keeps the same parts from running as static destructors.
+    if (!demo.empty())
+    {
+        restoreDesktopSettings();
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
 #endif
 
     delete bf2;                                     // ~BF2 -> shutdown(): engine->shutdown(), delete engine

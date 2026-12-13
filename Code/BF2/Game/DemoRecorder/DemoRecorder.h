@@ -80,8 +80,8 @@ public:
     void updateTicks(int ticks);
     void demoVisualUpdate(float time, float interpolation);
     void addPlayerInput(const io::PlayerInput& input);
-    void handlePlayerInput(float deltaTime);
-    void internalHandlePlayerInput(const io::PlayerInput& input, float deltaTime);
+    void handlePlayerInput(float deltaTime, float lookStep);
+    void internalHandlePlayerInput(const io::PlayerInput& input, float deltaTime, float lookStep);
     void getPlaybackMatrixAndFOV(Mat4* out, float* fov);
     bool quit() const;
     void restartPlayback();

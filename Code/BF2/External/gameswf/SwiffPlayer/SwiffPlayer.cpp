@@ -3063,6 +3063,15 @@ void as_logic_disconnectGame(const gameswf::fn_call& fn)
     busyClose(cursorHost);
 }
 
+// The menus' Quit row: the host queues event 2 and BF2Engine stops before its next frame.
+void as_logic_quit(const gameswf::fn_call& fn)
+{
+    SWF_AS_TRACE("as_logic_quit");
+    BusyHost cursorHost = busyOpen();
+    (void)g_swiffPlayerInstance->getSwiffHost()->requestQuit();
+    busyClose(cursorHost);
+}
+
 // endOfRound.swf's loading-state bridge. Every row fetches the player host without a
 // guard. getIsLoading preserves the shipped two calls and their order (+0xCC first, then +0x2A8),
 // and readyToPlay queues the empty type-15 MenuEvent consumed by BF2Engine::renderMenu.
@@ -9102,6 +9111,7 @@ static void registerAsMethods(SwiffAsNamespace* general, SwiffAsNamespace** ns,
         else if (::strcmp(n, "Logic") == 0)
         {
             ns[i]->registerNativeCompatibleMethod<as_logic_disconnectGame>("disconnectGame");
+            ns[i]->registerNativeCompatibleMethod<as_logic_quit>("quit");
             ns[i]->registerNativeCompatibleMethod<as_logic_isGameRunning>("isGameRunning");
             ns[i]->registerNativeCompatibleMethod<as_logic_getActivateReason>("getActivateReason");
             ns[i]->registerNativeCompatibleMethod<as_logic_getFrameLabel>("getFrameLabel");

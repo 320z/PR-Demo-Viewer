@@ -59,7 +59,9 @@ public:
     bool getIsFreeFlying();
 
     // The first call only arms the controls.
-    void handlePlayerInput(const io::PlayerInput& input, float deltaTime);
+    // [CHOSEN, not recovered] lookStep: the factor of the mouse axes, which carry the sample's whole
+    // movement (Demo::handlePlayerInput); deltaTime is the sample's duration, for the keys.
+    void handlePlayerInput(const io::PlayerInput& input, float deltaTime, float lookStep);
     bool nextCamera();
     bool nextPlayer();
     bool previousPlayer();
@@ -79,7 +81,7 @@ private:
     world::FreeCamera* getFreeCamera();               // [INFERRED] return type
     void setMode(Mode mode);
     void nextMode();
-    void handleFollowInput(const io::PlayerInput& input, float deltaTime);
+    void handleFollowInput(const io::PlayerInput& input, float deltaTime, float lookStep);
     void updateLookAtMatrix();
     void updateFirstPersonMatrix();                   // [CHOSEN, not recovered]
     void leaveFirstPersonCockpit();                   // [CHOSEN, not recovered]
@@ -150,7 +152,7 @@ public:
     // its own forward axis instead of moving sideways, and it keeps that roll; the normal mode
     // keeps it level, as the shipped free camera does. The follow view eases its orbit (angles,
     // distance, height) the same way; the first-person view stays the player's own.
-    void driveFreeCamera(const io::PlayerInput& input, float deltaTime);
+    void driveFreeCamera(const io::PlayerInput& input, float deltaTime, float lookStep);
     void stopFreeCamera();
     float  m_freeTurn[3];         // eased turn rates, degrees per second: yaw, pitch, roll
     float  m_freeMove[3];         // eased speeds, metres per second: right, forward, up
