@@ -120,6 +120,7 @@ public:
     virtual bool getDemoSeekTarget(int* targetTicks);                            // [CHOSEN, not recovered]
     virtual bool getDemoViewTransform(Mat4* out);                                // [CHOSEN, not recovered]
     virtual int  getDemoFirstPersonPlayerId();                                   // [CHOSEN, not recovered]
+    virtual bool followDemoPlayer(int playerId);                                 // [CHOSEN, not recovered]
     virtual void slot6C(int a, int b);
     virtual bool getDisconnectRequested();
     virtual bool getIsReady();

@@ -2478,6 +2478,11 @@ int GameClient::getDemoFirstPersonPlayerId()
         return -1;
     return m_demoRecorder->demoSpectatorCamera->getFirstPersonPlayerId();
 }
+// [CHOSEN, not recovered] OpenBF2 addition (IGameClient +0x94), for the scoreboard's click.
+bool GameClient::followDemoPlayer(int playerId)
+{
+    return m_demoRecorder && m_demoRecorder->isOpenForPlayback() && m_demoRecorder->followPlayer(playerId);
+}
 // [CHOSEN, not recovered] OpenBF2 addition (IGameClient +0x8C), for the spectator map.
 bool GameClient::getDemoViewTransform(Mat4* out)
 {

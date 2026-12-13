@@ -159,7 +159,10 @@ bool BF2HudManager::filterPlayerInput(io::PlayerInput& input)
         m_field328 = 64;
 
     if (getMode() == 7 || getMode() == 4 || getMode() == 6
-        || getMode() == 5 || getMode() == 30 || getMode() == 31) {
+        || getMode() == 5 || getMode() == 30 || getMode() == 31
+        // [CHOSEN, not recovered] A demo's scoreboard leaves the spectator's movement alone, like
+        // the rose: only looking around and the buttons belong to its pointer.
+        || (isScoreboardMode() && game->isPlayingDemo())) {
         for (int i = 0; i != 64; ++i)
             if (i != 3 && i != 0 && i != 38 && i != 13 && i != 37 && i != 9)
                 input.setInput(static_cast<io::PlayerInputMap>(i), 0.0f);

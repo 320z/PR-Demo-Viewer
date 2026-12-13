@@ -3,8 +3,9 @@
 // The bar is a strip along the bottom of the 800x600 HUD, shown while the demo controls (Q) are
 // open: -10 s, pause/play and +10 s with the time after them, the playback speeds 0.25x to 8x, each
 // team's tickets, a row of camera controls (the cinematic camera's smoothing 0 to 3, the free
-// camera's roll mode, the cinematic view, the camera lock), the field of view's slider, and five lanes over one track - captures, vehicles lost,
-// the match's deaths, and the followed player's deaths and kills. A click on the lanes seeks there.
+// camera's roll mode, the cinematic view, the camera lock, the flight between players), the field of
+// view's slider, and five lanes over one track - captures, vehicles lost, the players shot down in
+// the match, and the followed player's deaths and kills. A click on the lanes seeks there.
 // HudInformationLayer drives it through HUD variables (Demo...); both place it by
 // Game/DemoProgressBarLayout.h.
 //
@@ -298,6 +299,99 @@ const char* const lockRows[] = {
     "..##########..",
     "..##########..",
     ".............." };
+// The flight between players, 14 x 10: off; a jump, an arc from one to the next, its arrow landing on
+// him; straight there; and the GTA games' way.
+const char* const flightOffRows[] = {
+    "..............",
+    ".##..####.####",
+    "#..#.#....#...",
+    "#..#.#....#...",
+    "#..#.###..###.",
+    "#..#.#....#...",
+    "#..#.#....#...",
+    ".##..#....#...",
+    "..............",
+    ".............." };
+const char* const flightStraightRows[] = {
+    "..............",
+    "..............",
+    ".......#......",
+    "###....##..###",
+    "###.######.###",
+    "###....##..###",
+    ".......#......",
+    "..............",
+    "..............",
+    ".............." };
+const char* const flightGtaRows[] = {
+    "..............",
+    ".###.###..##..",
+    "#.....#..#..#.",
+    "#.....#..#..#.",
+    "#.##..#..####.",
+    "#..#..#..#..#.",
+    "#..#..#..#..#.",
+    ".###..#..#..#.",
+    "..............",
+    ".............." };
+const char* const flightRows[] = {
+    "..............",
+    "....#####.....",
+    "..##.....##...",
+    ".#.........#..",
+    ".#.......#####",
+    ".#........###.",
+    "###........#..",
+    "###...........",
+    "###........###",
+    ".............." };
+// A box with a list to choose from: an arrow down, 8 x 8.
+const char* const selectRows[] = {
+    "........",
+    "........",
+    "#######.",
+    ".#####..",
+    "..###...",
+    "...#....",
+    "........",
+    "........" };
+// The list of players: the order the camera takes them in, after the camera above, and the grip each
+// name is dragged by, 8 x 10.
+const char* const orderRows[] = {
+    "...#....",
+    "..###...",
+    ".#####..",
+    "...#....",
+    "...#....",
+    "...#....",
+    "...#....",
+    ".#####..",
+    "..###...",
+    "...#...." };
+const char* const gripRows[] = {
+    "........",
+    ".##.##..",
+    ".##.##..",
+    "........",
+    ".##.##..",
+    ".##.##..",
+    "........",
+    ".##.##..",
+    ".##.##..",
+    "........" };
+// The followed player dead for good: an X over the mark of his fall, 9 x 11.
+const char* const deadRows[] = {
+    ".........",
+    ".........",
+    ".#.....#.",
+    ".##...##.",
+    "..##.##..",
+    "...###...",
+    "..##.##..",
+    ".##...##.",
+    ".#.....#.",
+    ".........",
+    "........." };
 // The cinematic camera's smoothing: a movie camera (two reels, the body, the lens hood), 14 x 10.
 const char* const cameraRows[] = {
     ".##...##......",
@@ -511,6 +605,8 @@ std::string demoProgressScript()
                                                     "bar_icon_kill.dds" };
     const char* const laneColors[Lane_Count] = { lightColor, lightColor, greyColor, deathRedColor,
                                                   lightColor };
+    const char* const flightTextures[flightCount] = { "bar_flight_off.dds", "bar_flight.dds",
+                                                      "bar_flight_straight.dds", "bar_flight_gta.dds" };
     const std::string none;
     const std::string light1 = std::string(lightColor) + " 1";
     ScriptWriter s;
@@ -535,7 +631,8 @@ std::string demoProgressScript()
                   std::string(laneColors[i]) + " 1");
     }
     s.line("");
-    s.line("rem The match's deaths: one line per track pixel, in the colour of the team that lost most there.");
+    s.line("rem The match's players shot down: one line per track pixel, in the colour of the team that");
+    s.line("rem lost most there.");
     for (int i = 0; i < bar.trackWidth; ++i) {
         const Rect mark = { bar.trackX + i, laneY[Lane_Deaths], 1, laneH };
         s.picture("DemoProgress", format("DemoBarDeathLine%d", i), mark, "bar_solid.dds", none,
@@ -556,7 +653,8 @@ std::string demoProgressScript()
                   format("DemoFlag%dShow", i), format("DemoFlag%dX", i), format("DemoFlag%d", i));
     }
     s.line("");
-    s.line("rem The followed player's deaths and kills.");
+    s.line("rem The followed player's deaths and kills: a red mark where he was shot down, an X over the");
+    s.line("rem lane where he was dead for good.");
     for (int i = 0; i < playerSlots; ++i) {
         const Rect death = { bar.trackX, laneY[Lane_FollowedDeaths], markW, laneH };
         const Rect kill = { bar.trackX, laneY[Lane_FollowedKills], markW, laneH };
@@ -564,6 +662,11 @@ std::string demoProgressScript()
                   std::string(deathRedColor) + " 1", format("DemoDeath%dShow", i), format("DemoDeath%dX", i));
         s.picture("DemoProgress", format("DemoBarFollowedKill%d", i), kill, "bar_solid.dds", light1,
                   format("DemoKill%dShow", i), format("DemoKill%dX", i));
+    }
+    for (int i = 0; i < playerSlots; ++i) {
+        const Rect dead = { bar.trackX, laneY[Lane_FollowedDeaths], deadMarkW, laneH };
+        s.picture("DemoProgress", format("DemoBarFollowedDead%d", i), dead, "bar_icon_dead.dds",
+                  std::string(deathRedColor) + " 1", format("DemoDead%dShow", i), format("DemoDead%dX", i));
     }
     s.line("");
     s.line("rem Where a click on the lanes goes (thin, dimmer), then the playhead.");
@@ -611,7 +714,8 @@ std::string demoProgressScript()
                   format("DemoSpeed%dSel", i));
         s.text("DemoProgressControls", format("DemoBarSpeedLabel%d", i), label, Centre, speedLabels[i]);
     }
-    s.line("rem The cinematic camera's smoothing (0 = off), the roll mode, the cinematic view, then the lock.");
+    s.line("rem The cinematic camera's smoothing (0 = off), the roll mode, the cinematic view, the lock,");
+    s.line("rem then the box of the flight between players.");
     s.picture("DemoProgressControls", "DemoBarCameraIcon", bar.cameraIcon, "bar_camera.dds");
     for (int i = 0; i < smoothLevels; ++i) {
         const Rect smooth = { bar.smoothX0 + i * (smoothW + smoothGap), row2Y, smoothW, buttonH };
@@ -638,6 +742,14 @@ std::string demoProgressScript()
              "demo.toggleCameraLock");
     s.picture("DemoProgressControls", "DemoBarLockSel", bar.lockButton, "bar_selected24.dds", none, "DemoCamLock");
     s.picture("DemoProgressControls", "DemoBarLockIcon", lockIconRect, "bar_lock.dds");
+    const Rect flightIconRect = { bar.flightSelect.x + 5, row2Y + 4, 14, 10 };
+    const Rect flightArrowRect = { bar.flightSelect.x + 24, row2Y + 5, 8, 8 };
+    s.button("DemoProgressControls", "DemoBarFlight", bar.flightSelect, "bar_button36.dds",
+             "bar_button36_hover.dds", "demo.togglePlayerFlightMenu");
+    for (int i = 0; i < flightCount; ++i)
+        s.picture("DemoProgressControls", format("DemoBarFlightIcon%d", i), flightIconRect, flightTextures[i],
+                  none, format("DemoFlight%dSel", i));
+    s.picture("DemoProgressControls", "DemoBarFlightArrow", flightArrowRect, "bar_select.dds");
     s.line("rem The field of view: its slider, with a line at the original one, and its degrees.");
     const Rect fovMark = { bar.fovTrack.x + fovPixel(static_cast<float>(fovOriginal)), row2Y + 2, 1, buttonH - 4 };
     const Rect fovHandle = { bar.fovTrack.x, row2Y + (buttonH - fovHandleH) / 2, fovHandleW, fovHandleH };
@@ -674,6 +786,21 @@ std::string demoProgressScript()
     s.button("DemoProgressControls", "DemoBarSeek", bar.clickArea, none, none, "demo.seekDemoToPointer");
     s.line("");
 
+    s.line("rem The list that box opens, over the bar.");
+    s.split("DemoFlightMenu", "DemoFlightMenuShow");
+    for (int i = 0; i < flightCount; ++i) {
+        const Rect flight = { bar.flightMenu.x, bar.flightMenu.y + i * buttonH, bar.flightMenu.w, buttonH };
+        const Rect icon = { flight.x + (flight.w - 14) / 2, flight.y + 4, 14, 10 };
+        // Opaque: the speeds are behind it.
+        s.picture("DemoFlightMenu", format("DemoBarFlightBack%d", i), flight, "bar_solid.dds", "0.10 0.11 0.12 1");
+        s.button("DemoFlightMenu", format("DemoBarFlight%d", i), flight, "bar_button36.dds",
+                 "bar_button36_hover.dds", format("demo.setPlayerFlight %d", i));
+        s.picture("DemoFlightMenu", format("DemoBarFlightSel%d", i), flight, "bar_selected36.dds", none,
+                  format("DemoFlight%dSel", i));
+        s.picture("DemoFlightMenu", format("DemoBarFlightMenuIcon%d", i), icon, flightTextures[i]);
+    }
+    s.line("");
+
     s.line("rem The time under the hover line (or the seek's target).");
     s.split("DemoProgressHover", "DemoHoverShow");
     const Rect tipRect = { bar.trackX, tipY, tipW, tipH };
@@ -707,6 +834,9 @@ std::string demoProgressScript()
                   format("DemoMarkerLine%dWeaponShow", i));
         s.picture("DemoMarkerInfo", format("DemoBarInfoSkull%d", i), skullRect, "bar_icon_death.dds", light1,
                   format("DemoMarkerLine%dSkullShow", i));
+        const Rect deadRect = { descMid - deadMarkW / 2, y + 2, deadMarkW, laneH };
+        s.picture("DemoMarkerInfo", format("DemoBarInfoDead%d", i), deadRect, "bar_icon_dead.dds",
+                  std::string(deathRedColor) + " 1", format("DemoMarkerLine%dDeadShow", i));
         s.text("DemoMarkerInfo", format("DemoBarInfoRight%d", i), right, Left, none,
                format("DemoMarkerLine%dRight", i));
     }
@@ -736,12 +866,19 @@ std::vector<DemoViewerHudFile> demoViewerHudFiles()
         { "bar_selected18.dds", selectedImage(smoothW, buttonH) },
         { "bar_selected24.dds", selectedImage(cinemaButton.w, buttonH) },
         { "bar_selected36.dds", selectedImage(speedW, buttonH) },
+        { "bar_select.dds", DEMO_ICON(selectRows, light) },
+        { "bar_order.dds", DEMO_ICON(orderRows, light) },
+        { "bar_grip.dds", DEMO_ICON(gripRows, white) },
         { "bar_pause.dds", DEMO_ICON(pauseRows, light) },
         { "bar_play.dds", DEMO_ICON(playRows, light) },
         { "bar_camera.dds", DEMO_ICON(cameraRows, light) },
         { "bar_roll.dds", DEMO_ICON(rollRows, light) },
         { "bar_cinema.dds", DEMO_ICON(cinemaRows, light) },
         { "bar_lock.dds", DEMO_ICON(lockRows, light) },
+        { "bar_flight.dds", DEMO_ICON(flightRows, light) },
+        { "bar_flight_off.dds", DEMO_ICON(flightOffRows, light) },
+        { "bar_flight_straight.dds", DEMO_ICON(flightStraightRows, light) },
+        { "bar_flight_gta.dds", DEMO_ICON(flightGtaRows, light) },
         { "bar_fog.dds", DEMO_ICON(fogRows, light) },
         { "bar_sight.dds", DEMO_ICON(sightRows, light) },
         { "bar_walls.dds", DEMO_ICON(wallsRows, light) },
@@ -749,6 +886,7 @@ std::vector<DemoViewerHudFile> demoViewerHudFiles()
         { "bar_icon_vehicle.dds", DEMO_ICON(vehicleRows, white) },
         { "bar_icon_death.dds", DEMO_ICON(deathRows, white) },
         { "bar_icon_kill.dds", DEMO_ICON(killRows, white) },
+        { "bar_icon_dead.dds", DEMO_ICON(deadRows, white) },
         { "bar_icon_weapon.dds", DEMO_ICON(weaponRows, white) },
         { "bar_tip.dds", tipImage() },
     };

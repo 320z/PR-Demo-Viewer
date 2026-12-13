@@ -40,6 +40,8 @@
 #include "../Core/EventManager.h"
 #include "../Core/StringUtil.h"
 #include "../IO/File/FileManager.h"   // [CHOSEN, not recovered] the demo bar's flags (fileExists)
+#include "../IO/Console/Console.h"     // [CHOSEN, not recovered] the demo's field of view keys (getConsoleActive)
+#include "../IO/Input/Input.h"         // [CHOSEN, not recovered] the same keys (keyDown)
 #include "../Sound/BfSound.h"           // g_bfSound - the ticket sounds
 #include "../Menu/HudBlinker.h"
 #include "../Menu/HudColors.h"
@@ -55,6 +57,7 @@
 #include <new>
 namespace dice { namespace hfe {
 namespace world { extern IBase* scoreManager; }
+namespace io { extern IBase* inputDeviceManager; }   // Core/Globals.cpp
 namespace {
 //  / 0x9A60B4. Identity matters independently of string contents.
 const char emptyString[] = "";
@@ -836,6 +839,17 @@ void HudInformationLayer::update(float dt)
         // [CHOSEN, not recovered] the cinematic view shows no followed player's name either
         if (demoCinematicView())
             m_state.DemoPlayerNameShow = false;
+        // [CHOSEN, not recovered] The scoreboard's rounds won, team 1 at the left (HudScoreboard's
+        // updateForDemo).
+        if (m_state.ScoreboardShow) {
+            world::IScoreManager* const scores = static_cast<world::IScoreManager*>(world::scoreManager);
+            if (scores->getTeamScore(1) && scores->getTeamScore(2)) {
+                updateString(&m_state.FriendlyTeamWinsString,
+                             formatString("%d", scores->getTeamScore(1)->m_roundsWon).c_str());
+                updateString(&m_state.EnemyTeamWinsString,
+                             formatString("%d", scores->getTeamScore(2)->m_roundsWon).c_str());
+            }
+        }
         updateDemoProgress(client);                        // [CHOSEN, not recovered]
         return;
     }
@@ -872,8 +886,8 @@ const int demoBarSlack = demoBar::clickSlack;
 // The time label over the hover line; it stays inside the HUD's visible width.
 const int demoHoverWidth = demoBar::tipW;
 
-// The lanes, top to bottom: captures, vehicles lost, the match's deaths, then the followed
-// player's deaths and kills. demoBar::laneBands has their HUD y bands.
+// The lanes, top to bottom: captures, vehicles lost, the players shot down in the match, then the
+// followed player's deaths and kills. demoBar::laneBands has their HUD y bands.
 enum DemoRow { DemoRow_Flags, DemoRow_Vehicles, DemoRow_Deaths, DemoRow_FollowedDeaths,
                DemoRow_FollowedKills, DemoRow_None };
 static_assert(DemoRow_None == demoBar::Lane_Count, "one band per lane");
@@ -983,15 +997,16 @@ bool demoIsFollowed(int id, const std::string& name, int followedId, const std::
 }
 
 // One line of the description under the hover line: a centred text (a capture, a vehicle), or a
-// death, "<time> <killer>", a generic weapon icon (the skull when nobody killed the victim) and
-// "<victim> (<team>)".
+// player shot down, "<time> <killer>", a generic weapon icon (the skull when nobody killed the victim)
+// and "<victim> (<team>)"; or dead for good, the same with the X and no killer.
 struct DemoDescLine
 {
-    DemoDescLine() : killer(false) {}
+    DemoDescLine() : killer(false), dead(false) {}
     std::wstring text;
     std::wstring left;
     std::wstring right;
     bool killer;
+    bool dead;
 };
 
 std::wstring demoNameWithTeam(const std::wstring& name, int team)
@@ -999,16 +1014,26 @@ std::wstring demoNameWithTeam(const std::wstring& name, int team)
     return name + L" (" + demoTeamName(team) + L")";
 }
 
-// A death: kill is its kill event (null when nobody killed the victim).
-DemoDescLine demoKillLine(int tick, const DemoTimelineEvent* kill, const std::string& victim, int victimTeam)
+// A player shot down, from his kill event.
+DemoDescLine demoKillLine(const DemoTimelineEvent& kill)
 {
     DemoDescLine line;
-    line.left = demoTimeText(tick);
-    if (kill && kill->playerId >= 0 && kill->playerId != kill->otherId) {
-        line.left += L" " + toWideString(kill->playerName);
+    line.left = demoTimeText(kill.tick);
+    if (kill.playerId >= 0 && kill.playerId != kill.otherId) {
+        line.left += L" " + toWideString(kill.playerName);
         line.killer = true;
     }
-    line.right = demoNameWithTeam(toWideString(victim), victimTeam);
+    line.right = demoNameWithTeam(toWideString(kill.otherName), kill.team);
+    return line;
+}
+
+// A player dead for good, from his death event.
+DemoDescLine demoDeadLine(const DemoTimelineEvent& death)
+{
+    DemoDescLine line;
+    line.left = demoTimeText(death.tick);
+    line.right = demoNameWithTeam(toWideString(death.playerName), death.team);
+    line.dead = true;
     return line;
 }
 
@@ -1018,6 +1043,14 @@ bool demoIsFollowedKill(const DemoTimelineEvent& event, int followedId, const st
         && demoIsFollowed(event.playerId, event.playerName, followedId, followedName);
 }
 
+// He was shot down, whoever did it.
+bool demoIsFollowedFall(const DemoTimelineEvent& event, int followedId, const std::string& followedName)
+{
+    return event.kind == DemoTimelineEvent::Kill
+        && demoIsFollowed(event.otherId, event.otherName, followedId, followedName);
+}
+
+// He was dead for good.
 bool demoIsFollowedDeath(const DemoTimelineEvent& event, int followedId, const std::string& followedName)
 {
     return event.kind == DemoTimelineEvent::Death
@@ -1082,6 +1115,9 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
         m_demoCamSmoothSel[i] = client && demoCameraSmoothing() == i;
     m_demoCamRollMode = client && demoCameraRollMode();
     m_demoCamLock = client && demoCameraLock();
+    updateDemoFlightMenu(client && m_state.DemoRecInterfaceShow);
+    if (client)
+        updateDemoKeys(client);
     updateDemoFov(client && m_state.DemoRecInterfaceShow);
     for (int i = 0; i < demoFogButtons; ++i)
         m_demoFogSel[i] = client && demoFogLevel() == i;
@@ -1228,8 +1264,9 @@ void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
     for (int i = 0; i < demoFlagSlots; ++i) m_demoFlagShow[i] = false;
     for (int i = 0; i < demoTimelineColumns; ++i) m_demoDeathLineShow[i] = false;
     for (int i = 0; i < demoVehicleSlots; ++i) m_demoVehicleShow[i] = false;
-    for (int i = 0; i < demoPlayerSlots; ++i) m_demoKillShow[i] = m_demoDeathShow[i] = false;
-    // Deaths per track pixel and team (1, 2, other): the pixel's line takes the colour of the
+    for (int i = 0; i < demoPlayerSlots; ++i)
+        m_demoKillShow[i] = m_demoDeathShow[i] = m_demoDeadShow[i] = false;
+    // Players shot down per track pixel and team (1, 2, other): the pixel's line takes the colour of the
     // team that lost most players there.
     int deathsByTeam[demoTimelineColumns][3];
     for (int i = 0; i < width; ++i)
@@ -1238,10 +1275,10 @@ void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
     // Each marker takes the next node of its pool; one already standing on the same pixel with
     // the same look is not repeated (the description under the pointer lists every event). A
     // pool that runs out drops the rest.
-    int flags = 0, vehicles = 0, kills = 0, deaths = 0;
+    int flags = 0, vehicles = 0, kills = 0, falls = 0, deaths = 0;
     int lastFlagPixel = -1, lastFlagTeam = -1;
     int lastVehiclePixel = -1, lastVehicleTeam = -1;
-    int lastKillPixel = -1, lastDeathPixel = -1;
+    int lastKillPixel = -1, lastFallPixel = -1, lastDeathPixel = -1;
     const std::vector<DemoTimelineEvent>& events = timeline.events();
     if (client && total > 0) {
         for (std::size_t e = 0; e < events.size(); ++e) {
@@ -1275,24 +1312,30 @@ void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
                 break;
             }
             case DemoTimelineEvent::Kill:
-                if (event.playerId == event.otherId
-                    || !demoIsFollowed(event.playerId, event.playerName, followedId, followedName)
-                    || kills == demoPlayerSlots || pixel == lastKillPixel)
-                    break;
-                lastKillPixel = pixel;
-                m_demoKillShow[kills] = true;
-                m_demoKillX[kills] = demoTrackX() + pixel - demoIconCentreOffset;
-                ++kills;
+                ++deathsByTeam[pixel][event.team == 1 || event.team == 2 ? event.team : 0];
+                if (demoIsFollowedFall(event, followedId, followedName)
+                    && falls < demoPlayerSlots && pixel != lastFallPixel) {
+                    lastFallPixel = pixel;
+                    m_demoDeathShow[falls] = true;
+                    m_demoDeathX[falls] = demoTrackX() + pixel - demoIconCentreOffset;
+                    ++falls;
+                }
+                if (demoIsFollowedKill(event, followedId, followedName)
+                    && kills < demoPlayerSlots && pixel != lastKillPixel) {
+                    lastKillPixel = pixel;
+                    m_demoKillShow[kills] = true;
+                    m_demoKillX[kills] = demoTrackX() + pixel - demoIconCentreOffset;
+                    ++kills;
+                }
                 break;
             case DemoTimelineEvent::Death:
-                ++deathsByTeam[pixel][event.team == 1 || event.team == 2 ? event.team : 0];
-                if (!demoIsFollowed(event.playerId, event.playerName, followedId, followedName)
-                    || deaths == demoPlayerSlots || pixel == lastDeathPixel)
-                    break;
-                lastDeathPixel = pixel;
-                m_demoDeathShow[deaths] = true;
-                m_demoDeathX[deaths] = demoTrackX() + pixel - demoIconCentreOffset;
-                ++deaths;
+                if (demoIsFollowedDeath(event, followedId, followedName)
+                    && deaths < demoPlayerSlots && pixel != lastDeathPixel) {
+                    lastDeathPixel = pixel;
+                    m_demoDeadShow[deaths] = true;
+                    m_demoDeadX[deaths] = demoTrackX() + pixel - demoBar::deadMarkW / 2;
+                    ++deaths;
+                }
                 break;
             default:
                 break;
@@ -1311,6 +1354,51 @@ void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
                 m_demoDeathLineColor[i][c] = color[c];
         }
     }
+}
+
+// [CHOSEN, not recovered] The box of the flight between players: its icon, and its list, which a press
+// anywhere else closes. The presses on the box and on the list are the HUD buttons' own.
+void HudInformationLayer::updateDemoFlightMenu(bool controlsOpen)
+{
+    float x = 0.0f;
+    float y = 0.0f;
+    const bool pressed = controlsOpen && demoPointerPosition(&x, &y) && hudManager->getSystem()->pointerPressed();
+    if (!controlsOpen) {
+        m_demoFlightMenuShow = false;
+    } else if (pressed && !m_demoFlightMenuPressed) {
+        const demoBar::Layout bar = demoBar::layoutFor(demoBar::builtExtra());
+        const demoBar::Rect& box = bar.flightSelect;       // the list is as wide, and over it
+        if (x < box.x || x >= box.x + box.w || y < bar.flightMenu.y || y >= box.y + box.h)
+            m_demoFlightMenuShow = false;
+    }
+    m_demoFlightMenuPressed = pressed;
+    for (int i = 0; i < demoFlights; ++i)
+        m_demoFlightSel[i] = i == demoPlayerFlight();
+}
+
+// [CHOSEN, not recovered] The demo's own keys (see the header), read from the keyboard itself: the
+// player's control maps have other uses for them. Not while the console is open.
+void HudInformationLayer::updateDemoKeys(IGameClient* client)
+{
+    const io::IKeyboardDevice* const keyboard = io::inputDeviceManager && !io::mainConsole->getConsoleActive()
+        ? static_cast<io::IKeyboardDevice*>(
+              static_cast<io::IInputDeviceManager*>(io::inputDeviceManager)->getInputDevice(io::IDFKeyboard))
+        : 0;
+    const bool live = keyboard && keyboard->isActive();
+    const int sideways = live ? (keyboard->keyDown(io::IDKey_ArrowRight) ? 1 : 0)
+                                    - (keyboard->keyDown(io::IDKey_ArrowLeft) ? 1 : 0) : 0;
+    const int upward = live ? (keyboard->keyDown(io::IDKey_ArrowUp) ? 1 : 0)
+                                  - (keyboard->keyDown(io::IDKey_ArrowDown) ? 1 : 0) : 0;
+    holdDemoViewKeys(m_demoFovHeld ? 0 : sideways, upward);    // the slider's handle goes first
+
+    const bool pauseKey = live && keyboard->keyDown(io::IDKey_P);
+    if (pauseKey && !m_demoPauseKey)
+        client->togglePause();
+    m_demoPauseKey = pauseKey;
+    const bool wallsKey = live && keyboard->keyDown(io::IDKey_X);
+    if (wallsKey && !m_demoWallsKey)
+        setDemoPlayersThroughWalls(!demoPlayersThroughWalls());
+    m_demoWallsKey = wallsKey;
 }
 
 // [CHOSEN, not recovered] The field of view's slider, while Q frees the pointer: a press on it takes the
@@ -1369,6 +1457,7 @@ void HudInformationLayer::updateDemoMarkerHover(int total)
         for (std::size_t e = 0; followedId >= 0 && e < events.size(); ++e) {
             const DemoTimelineEvent& event = events[e];
             if (!demoIsFollowedKill(event, followedId, followedName)
+                && !demoIsFollowedFall(event, followedId, followedName)
                 && !demoIsFollowedDeath(event, followedId, followedName))
                 continue;
             const int distance = std::abs(demoPixelOf(event.tick, total) - pointerPixel);
@@ -1387,11 +1476,15 @@ void HudInformationLayer::updateDemoMarkerHover(int total)
                 const DemoTimelineEvent& event = events[e];
                 if (demoPixelOf(event.tick, total) != pixel)
                     continue;
-                if (demoIsFollowedKill(event, followedId, followedName))
-                    lines.push_back(demoKillLine(event.tick, &event, event.otherName, event.team));
-                else if (demoIsFollowedDeath(event, followedId, followedName))
-                    lines.push_back(demoKillLine(event.tick, demoKillFor(events, event), event.playerName,
-                                                 event.team));
+                if (demoIsFollowedKill(event, followedId, followedName)
+                    || demoIsFollowedFall(event, followedId, followedName)) {
+                    lines.push_back(demoKillLine(event));
+                } else if (demoIsFollowedDeath(event, followedId, followedName)) {
+                    // Killed outright: the line above says it.
+                    const DemoTimelineEvent* const kill = demoKillFor(events, event);
+                    if (!kill || demoPixelOf(kill->tick, total) != pixel)
+                        lines.push_back(demoDeadLine(event));
+                }
             }
         } else {
             m_demoHoverLineX = demoTrackX() + pointerPixel;
@@ -1405,7 +1498,7 @@ void HudInformationLayer::updateDemoMarkerHover(int total)
             int reach = demoLineReach;
             if (row == DemoRow_Flags) { kind = DemoTimelineEvent::Capture; reach = demoIconReach; }
             else if (row == DemoRow_Vehicles) kind = DemoTimelineEvent::VehicleLost;
-            else if (row == DemoRow_Deaths) kind = DemoTimelineEvent::Death;
+            else if (row == DemoRow_Deaths) kind = DemoTimelineEvent::Kill;
             // Its nearest marker within reach (the earlier one on a tie), then every event on
             // that marker's pixel.
             int nearest = -1;
@@ -1424,9 +1517,8 @@ void HudInformationLayer::updateDemoMarkerHover(int total)
                 const DemoTimelineEvent& event = events[e];
                 if (event.kind != kind || demoPixelOf(event.tick, total) != nearest)
                     continue;
-                if (kind == DemoTimelineEvent::Death) {
-                    lines.push_back(demoKillLine(event.tick, demoKillFor(events, event), event.playerName,
-                                                 event.team));
+                if (kind == DemoTimelineEvent::Kill) {
+                    lines.push_back(demoKillLine(event));
                     continue;
                 }
                 DemoDescLine line;
@@ -1465,7 +1557,8 @@ void HudInformationLayer::updateDemoMarkerHover(int total)
         updateWideString(&m_demoDescLeft[slot], line.left.c_str());
         updateWideString(&m_demoDescRight[slot], line.right.c_str());
         m_demoDescWeaponShow[slot] = kill && line.killer;
-        m_demoDescSkullShow[slot] = kill && !line.killer;
+        m_demoDescSkullShow[slot] = kill && !line.killer && !line.dead;
+        m_demoDescDeadShow[slot] = kill && line.dead;
     }
     m_demoMarkerShow = used > 0;
 }
@@ -1595,14 +1688,14 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
         for (int c = 0; c < 3; ++c) m_demoVehicleColor[i][c] = 1.0f;
     }
     for (int i = 0; i < demoPlayerSlots; ++i) {
-        m_demoKillShow[i] = m_demoDeathShow[i] = false;
-        m_demoKillX[i] = m_demoDeathX[i] = 0;
+        m_demoKillShow[i] = m_demoDeathShow[i] = m_demoDeadShow[i] = false;
+        m_demoKillX[i] = m_demoDeathX[i] = m_demoDeadX[i] = 0;
     }
     m_demoMarkerShow = false;
     for (int i = 0; i < demoDescLines; ++i) {
         m_demoDescBoxShow[i] = false;
         m_demoDescText[i] = m_demoDescLeft[i] = m_demoDescRight[i] = emptyWideString;
-        m_demoDescWeaponShow[i] = m_demoDescSkullShow[i] = false;
+        m_demoDescWeaponShow[i] = m_demoDescSkullShow[i] = m_demoDescDeadShow[i] = false;
     }
     m_demoTicketsShow = false;
     m_demoCinematicView = false;
@@ -1611,6 +1704,10 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     m_demoFovX = 0;
     m_demoFovString = emptyString;
     m_demoFovHeld = m_demoFovPressed = false;
+    for (int i = 0; i < demoFlights; ++i)
+        m_demoFlightSel[i] = false;
+    m_demoFlightMenuShow = m_demoFlightMenuPressed = false;
+    m_demoPauseKey = m_demoWallsKey = false;
     for (int i = 0; i < demoSmoothButtons; ++i)
         m_demoCamSmoothSel[i] = false;
     for (int i = 0; i < demoFogButtons; ++i)
@@ -1869,6 +1966,8 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
         registerInt(formatString("DemoKill%iX", i), &m_demoKillX[i]);
         registerBool(formatString("DemoDeath%iShow", i), &m_demoDeathShow[i]);
         registerInt(formatString("DemoDeath%iX", i), &m_demoDeathX[i]);
+        registerBool(formatString("DemoDead%iShow", i), &m_demoDeadShow[i]);
+        registerInt(formatString("DemoDead%iX", i), &m_demoDeadX[i]);
     }
     registerBool("DemoMarkerShow", &m_demoMarkerShow);
     for (int i = 0; i < demoDescLines; ++i) {
@@ -1878,11 +1977,15 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
         registerWideString(formatString("DemoMarkerLine%iRight", i), &m_demoDescRight[i]);
         registerBool(formatString("DemoMarkerLine%iWeaponShow", i), &m_demoDescWeaponShow[i]);
         registerBool(formatString("DemoMarkerLine%iSkullShow", i), &m_demoDescSkullShow[i]);
+        registerBool(formatString("DemoMarkerLine%iDeadShow", i), &m_demoDescDeadShow[i]);
     }
     registerBool("DemoTicketsShow", &m_demoTicketsShow);
     registerBool("DemoCinematicView", &m_demoCinematicView);
     registerBool("DemoCamRollMode", &m_demoCamRollMode);
     registerBool("DemoCamLock", &m_demoCamLock);
+    for (int i = 0; i < demoFlights; ++i)
+        registerBool(formatString("DemoFlight%iSel", i), &m_demoFlightSel[i]);
+    registerBool("DemoFlightMenuShow", &m_demoFlightMenuShow);
     registerInt("DemoFovX", &m_demoFovX);
     registerString("DemoFovString", &m_demoFovString);
     for (int i = 0; i < demoSmoothButtons; ++i)

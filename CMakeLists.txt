@@ -1872,6 +1872,7 @@ if(BUILD_TESTING AND MSVC)
         "${BF2_ROOT}/Game/DemoRecorder/DemoRecorder.cpp"
         "${BF2_ROOT}/Game/DemoRecorder/DemoSpectatorCamera.cpp"
         "${BF2_ROOT}/Game/DemoRecorder/DemoTimeline.cpp"
+        "${BF2_ROOT}/Game/DemoRecorder/DemoPlayerOrder.cpp"
         "${BF2_ROOT}/Game/DemoRecorder/DemoHeader.cpp"
         "${BF2_ROOT}/Game/DemoRecorder/DemoConfig.cpp"
         "${BF2_ROOT}/Game/Utility/Vars.cpp"

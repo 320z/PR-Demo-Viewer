@@ -88,6 +88,7 @@ public:
     bool nextCamera();
     bool nextPlayer();
     bool previousPlayer();
+    bool followPlayer(int playerId);                     // [CHOSEN, not recovered] OpenBF2 addition
     int  getCurrentDemoPlayerId();
     bool getIsFreeFlying();
 

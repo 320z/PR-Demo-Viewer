@@ -363,12 +363,29 @@ private:
     bool m_demoCamRollMode;
     // DemoCamLock: the third-person view turns with what it follows (its button is marked).
     bool m_demoCamLock;
+    // DemoFlight%iSel, the flight i between players (demoBar::Flight) is the chosen one;
+    // DemoFlightMenuShow: their list is open. A press beside it closes it, and so does the bar.
+    enum { demoFlights = demoBar::flightCount };
+    bool m_demoFlightSel[demoFlights];
+    bool m_demoFlightMenuShow;
+    bool m_demoFlightMenuPressed;
+    void updateDemoFlightMenu(bool controlsOpen);
+public:
+    void toggleDemoFlightMenu() { m_demoFlightMenuShow = !m_demoFlightMenuShow; }
+    void closeDemoFlightMenu() { m_demoFlightMenuShow = false; }
+private:
     // The field of view's slider: DemoFovX (its handle's HUD x) and DemoFovString (its degrees). A press
     // on it holds the handle until the button is let go.
     int m_demoFovX;
     const char* m_demoFovString;
     bool m_demoFovHeld;
     bool m_demoFovPressed;
+    // The viewer's own keys, with the bar open or closed: the left and right arrows move the field of
+    // view too, the up and down ones the third-person view nearer and farther (holdDemoViewKeys), P
+    // pauses and plays and X shows the players through walls. P and X are down.
+    bool m_demoPauseKey;
+    bool m_demoWallsKey;
+    void updateDemoKeys(IGameClient* client);
     void updateDemoFov(bool controlsOpen);
     // [CHOSEN, not recovered] The view tools: DemoFog%iSel, fog level i is the chosen one;
     // DemoSightLine and DemoPlayersThroughWalls, those overlays are on (their buttons are marked).
@@ -385,12 +402,16 @@ public:
     //   below it, the match: DemoDeathLine%iShow, a short line in track pixel %i in the colour of
     //     the team that lost most players there (DemoDeathLine%iR/G/B), and DemoVehicle%iShow, a
     //     one-pixel line in the destroyed vehicle's team colour (DemoVehicle%iR/G/B);
-    //   on a row of its own, the followed player's kills and deaths: DemoKill%iShow, DemoDeath%iShow.
+    //   on rows of their own, the followed player's kills (DemoKill%iShow) and deaths: DemoDeath%iShow
+    //     where he was shot down, DemoDead%iShow (an X) where he was dead for good.
+    // The match's deaths are its players shot down too: the moment of the kill message. A revive or a
+    // respawn follows, and the stream says "dead" only when nobody revives the player in time.
     // DemoMarkerShow and the description lines say what lies under the hover line while Q is held:
     // one event per line, line 0 at the bottom; DemoMarkerBox%iShow shows the
     // box for i + 1 lines. A line is either DemoMarkerLine%iText (centred: a capture or a vehicle)
     // or a death: DemoMarkerLine%iLeft ("<time> <killer>"), a generic weapon icon
-    // (DemoMarkerLine%iWeaponShow; DemoMarkerLine%iSkullShow when nobody killed the victim) and
+    // (DemoMarkerLine%iWeaponShow; DemoMarkerLine%iSkullShow when nobody killed the victim;
+    // DemoMarkerLine%iDeadShow, the X, for a player dead for good) and
     // DemoMarkerLine%iRight ("<victim> (<team>)").
     // The counts come from the bar's layout (DemoProgressBarLayout.h); demoTimelineColumns is the
     // widest track's, a wide window's (the bar's track uses the first demoBar::layoutFor(...).trackWidth).
@@ -414,6 +435,8 @@ private:
     int   m_demoKillX[demoPlayerSlots];
     bool  m_demoDeathShow[demoPlayerSlots];
     int   m_demoDeathX[demoPlayerSlots];
+    bool  m_demoDeadShow[demoPlayerSlots];
+    int   m_demoDeadX[demoPlayerSlots];
     bool  m_demoMarkerShow;
     bool  m_demoDescBoxShow[demoDescLines];
     const wchar_t* m_demoDescText[demoDescLines];
@@ -421,6 +444,7 @@ private:
     const wchar_t* m_demoDescRight[demoDescLines];
     bool  m_demoDescWeaponShow[demoDescLines];
     bool  m_demoDescSkullShow[demoDescLines];
+    bool  m_demoDescDeadShow[demoDescLines];
     int   m_demoMarkerSeekTick;
     // What the columns were built from: rebuilt when one of these changes.
     unsigned int m_demoTimelineVersion;

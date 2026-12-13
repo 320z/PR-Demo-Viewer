@@ -65,6 +65,9 @@ public:
     bool nextCamera();
     bool nextPlayer();
     bool previousPlayer();
+    // [CHOSEN, not recovered] OpenBF2 addition: follows this player, dead or alive, keeping the first
+    // person (demo.followPlayer, the scoreboard's click). False when there is no such player.
+    bool followPlayer(int playerId);
 
     // Either pointer may be null; the fov is always 1.
     void getPlaybackMatrixAndFOV(Mat4* out, float* fov, float interpolation);
@@ -189,6 +192,36 @@ public:
     float  m_focusSeconds;
     Mat4   m_focusFrom;
 
+    // [CHOSEN, not recovered] OpenBF2 addition: the same flight from one followed player to the next
+    // (Space, the scoreboard, the list of players), as demoPlayerFlight says; off, the view cuts. A jump
+    // rises on the way (m_focusLift metres at its middle); it and the straight one stay above the ground. Into a first-person view it
+    // shows the world from outside, the players in third person, until it arrives
+    // (inFirstPerson). A followed player who has no place in the world yet (dead since he joined)
+    // leaves the view where it is until he has one (m_awaitingPlace).
+    void easeHeldKeys(double now);
+    bool switchPlayer(int direction);
+    void flyToCurrentPlayer(const Mat4& from, int leftPlayerId = -1);
+    bool inFirstPerson() const;
+    bool hasPlace(world::IPlayer* player);
+    bool awaitPlace(world::IPlayer* player);
+    float  m_focusLift;
+    bool   m_awaitingPlace;
+
+    // [CHOSEN, not recovered] OpenBF2 addition: the overhead flight between players, in the manner of the character switch in the GTA games. The view rises over the player it
+    // leaves until it looks straight down on him, climbs in jumps with a rest at each height, crosses
+    // the map, comes down the same way over the next one and drops into his view. The farther the two
+    // are apart the higher it goes, within what the map's view distance and fog leave to see. One that
+    // starts up there - another player is asked for on the way - goes on from that height.
+    void startOverheadFlight(const Mat4& from, int leftPlayerId, float distance);
+    void overheadView(float across, float height, Mat4& out);
+    int    m_flight;              // demoBar::Flight of the one under way; off for the rest of them
+    float  m_overheadStart[3];    // the place it leaves
+    float  m_overheadHeading;     // radians, the screen's up over that place
+    float  m_overheadFrom;        // the height it starts at when it starts up there, else 0
+    float  m_overheadScale;       // of the heights
+    int    m_overheadTop;         // the highest of them it goes to
+    float  m_overheadPan;         // seconds across
+
     // [CHOSEN, not recovered] OpenBF2 addition: the third-person view locked to what it follows
     // (demoCameraLock). The orbit's angles then count from the axes of the followed thing - a
     // soldier's look, or in a vehicle the seat's turret weapon, or the vehicle when the seat has
@@ -245,6 +278,15 @@ void setDemoCameraRollMode(bool on);
 // [CHOSEN, not recovered] The third-person view locked to what it follows: demo.toggleCameraLock, the
 // use key (E) in that view and the progress bar's button switch it.
 bool demoCameraLock();
+// [CHOSEN, not recovered] How the view gets to the player it changes to (demoBar::Flight): 0, off, a cut,
+// as at the start; 1, a jump over what stands between; 2, straight there; 3, up over the map and down
+// again, as the GTA games change characters. demo.setPlayerFlight and the progress bar's box set it.
+int  demoPlayerFlight();
+void setDemoPlayerFlight(int flight);
+// [CHOSEN, not recovered] The arrow keys held now: wider, 1 widens the field of view and -1 narrows it;
+// nearer, 1 takes the third-person view nearer and -1 farther. The keys are read with the simulation's
+// ticks; the two move with each drawn view, picking up speed and losing it again (easeHeldKeys).
+void holdDemoViewKeys(int wider, int nearer);
 // [CHOSEN, not recovered] The demo's field of view, in the degrees of DemoConfig::renderFieldOfView,
 // from demoBar::fovMin to fovMax; at fovOriginal every view keeps its own. The scale applies to each
 // view's own field of view, so a followed player's zoom still zooms. demo.setFov and the progress

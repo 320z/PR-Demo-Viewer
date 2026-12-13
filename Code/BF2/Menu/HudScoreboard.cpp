@@ -9,6 +9,9 @@
 #include "../Game/Common/ClientVoteManager.h"    // votingEnabled / getTeamVoteOnly / m_dword04
 #include "HudVoteMap.h"                          // singleClick: m_selected (+0x24)
 #include "../Game/IGame.h"                       // singleClick: game->sendGameEvent (+0x8C)
+#include "../Game/IGameClient.h"                 // [CHOSEN, not recovered] the demo's followed player
+#include "HudInformationAdapter.h"               // [CHOSEN, not recovered] updateForDemo: setTeam
+#include "../Core/Ids.h"
 #include "../Game/GameEvents/VoipPlayerMuteEvent.h"   // singleClick's mute column (541F60)
 #include "../Game/GameLogic/SquadManager/ISquadManager.h"  // getSquadInfo (+0x28) / getCommander (+0x70)
 #include "../Game/GameLogic/SquadManager/ISquadInfo.h"     // getSquadName (+0x00)
@@ -51,13 +54,21 @@ int commanderOrSquad(world::IPlayer* player)
 {
     return player->getIsCommander() ? 10 : player->getSquadId();   // PE +0x110 / +0x108
 }
+
+// [CHOSEN, not recovered] The client while it plays a demo, else null.
+IGameClient* demoClient()
+{
+    return game && game->isPlayingDemo()
+        ? static_cast<IGameClient*>(game->queryInterface(IID_IGameClient)) : nullptr;
+}
 }
 HudScoreboard::HudScoreboard(meme::System* system)
     : m_system(system), m_rowCount(0), m_visibleRows(21), m_squad(0), m_player(-1),
       m_team(2), m_selectedPlayer(-1), m_isSquadLeader(false), m_isCommander(false),
       m_field028(0), m_rowHeight(19.0f), m_rowOffset(2.0f), m_field034(0),
       m_currentRow(0), m_visible(false), m_field040(0), m_field044(0),
-      m_toggleSquads(false), m_toggleScore(true), m_toggleManage(false), m_teamVoteOnly(true)
+      m_toggleSquads(false), m_toggleScore(true), m_toggleManage(false), m_teamVoteOnly(true),
+      m_demo(false), m_demoPageChosen(false), m_viewTeam(2)
 {
     eventManager->registerEventHandler(ECHud, this, 0);
     const int columns[9] = {5, 5, 21, 44, 212, 244, 276, 308, 340};
@@ -234,7 +245,7 @@ void HudScoreboard::paintTotalRow(meme::BfListBoxData* list, int team, int squad
     }
 
     meme::Color c = {0.7490196228027344f, 0.7490196228027344f, 0.5607843399047852f, 1.0f};
-    if (squad == m_squad && squad > 0)
+    if (squad == m_squad && squad > 0 && team == m_viewTeam)
         c = squadChatColors[team == m_team ? 2 : 1];
 
     // reinterpret_cast, not static_cast: ScoreManager has two bases, so the IBase* the tree
@@ -294,7 +305,7 @@ void HudScoreboard::paintTotalRow(meme::BfListBoxData* list, int team, int squad
 void HudScoreboard::paintCommanderHeader(meme::BfListBoxData* list, int team)
 {
     meme::Color c = {0.7490196228027344f, 0.7490196228027344f, 0.5607843399047852f, 1.0f};
-    if (team == m_team && m_isCommander)
+    if (team == m_viewTeam && m_isCommander)
         c = squadChatColors[2];       // the index is 2 unconditionally - the branch pins team==m_team
 
     list->appendImageCell0x7c8300(0, m_textures[0], 15.0f, 15.0f,
@@ -319,7 +330,7 @@ void HudScoreboard::paintSquadHeader(meme::BfListBoxData* list, int team, int sq
     if (!info) return;
 
     meme::Color c = {0.7490196228027344f, 0.7490196228027344f, 0.5607843399047852f, 1.0f};
-    if (squad == m_squad && squad > 0)
+    if (squad == m_squad && squad > 0 && team == m_viewTeam)
         c = squadChatColors[team == m_team ? 2 : 1];
 
     const float y = static_cast<float>(m_field034);
@@ -341,7 +352,7 @@ void HudScoreboard::paintSquadHeader(meme::BfListBoxData* list, int team, int sq
         list->appendPositionedCell0x7c8210(3, formatString(kNameFormat, name.c_str()),
             -21.0f, y, c.r, c.g, c.b, c.a, 0);
     }
-    if (squad == m_squad) m_rowCount = m_currentRow;
+    if (squad == m_squad && team == m_viewTeam) m_rowCount = m_currentRow;
     paintTotalRow(list, team, squad);
     list->appendCell0x7c81c0(10, formatString("%i", -1), c.r, c.g, c.b, c.a, 0);
     list->setRowHighlight0x7c4ba0(m_currentRow, 0.4862745106220245f, 0.4784313738346100f,
@@ -382,7 +393,7 @@ void HudScoreboard::fillSquadRows(meme::BfListBoxData* list,
 void HudScoreboard::fillSideList(meme::BfListBoxData* list, int team)
 {
     list->clearRows();
-    const bool grouped = m_toggleSquads && m_team == team;
+    const bool grouped = m_toggleSquads && (m_team == team || m_demo);   // [CHOSEN] a demo's both teams
     m_currentRow = 0;
     if (!grouped)
     {
@@ -420,6 +431,8 @@ void HudScoreboard::update(bool visible)
             m_isCommander = local->getIsCommander();       // PE +0x110
             m_team = local->getTeam();                     // PE +0x0E4
             m_player = local->getId();                     // PE +0x050
+            m_viewTeam = m_team;                           // [CHOSEN, not recovered]
+            m_demo = false;
             const int enemy = m_team == 1 ? 2 : 1;
             fillSideList(m_friendlyList, m_team);
             fillSideList(m_enemyList, enemy);
@@ -429,10 +442,73 @@ void HudScoreboard::update(bool visible)
             m_enemyTotalList->clearRows();
             paintTotalRow(m_enemyTotalList, enemy, 11);
         }
+        else if (IGameClient* const client = demoClient())     // [CHOSEN, not recovered]
+        {
+            updateForDemo(client);
+        }
         if (ClientVoteManager::getInstance())
             m_teamVoteOnly = ClientVoteManager::getInstance()->getTeamVoteOnly();
     }
     m_visible = visible;
+}
+
+// [CHOSEN, not recovered] See the header. The team names and flags over the lists are the adapter's
+// "friendly" and "enemy" ones; nothing else sets them in a demo.
+void HudScoreboard::updateForDemo(IGameClient* client)
+{
+    const int id = client->getIsDemoFreeFlying() ? -1 : client->getCurrentDemoPlayerId();
+    world::IPlayer* const followed = id >= 0 ? world::playerManager->getPlayerFromId(id) : nullptr;
+    m_demo = true;
+    m_team = 1;
+    m_player = followed ? id : -1;
+    m_viewTeam = followed ? followed->getTeam() : 0;
+    m_squad = followed ? followed->getSquadId() : 0;
+    m_isSquadLeader = followed && followed->getIsSquadLeader();
+    m_isCommander = followed && followed->getIsCommander();
+    const bool opened = !m_visible;
+    if (opened) {
+        hudManager->getInformationAdapter()->setTeam(1);
+        // No click yet (clickForDemo).
+        m_friendlyList->setColumn(-1);
+        m_enemyList->setColumn(-1);
+        if (!m_demoPageChosen) {
+            m_demoPageChosen = true;
+            setPage(1);
+        }
+    }
+
+    meme::BfListBoxData* const lists[2] = {m_friendlyList, m_enemyList};
+    for (int team = 1; team <= 2; ++team) {
+        meme::BfListBoxData* const list = lists[team - 1];
+        m_rowCount = 0;
+        fillSideList(list, team);
+        // The list opens at the followed player; a shorter one than before (an earlier time of the
+        // round, the other page) comes back into view.
+        const int last = std::max(list->getRowCount() - m_visibleRows, 0);
+        if (opened && followed && team == m_viewTeam)
+            list->setFirstVisibleRow(std::max(0, std::min(m_rowCount - m_visibleRows / 2, last)));
+        else if (list->getFirstVisibleRow() > last)
+            list->setFirstVisibleRow(last);
+    }
+    m_friendlyTotalList->clearRows();
+    paintTotalRow(m_friendlyTotalList, 1, 11);
+    m_enemyTotalList->clearRows();
+    paintTotalRow(m_enemyTotalList, 2, 11);
+}
+
+// [CHOSEN, not recovered] See the header; true while a demo plays. The list runs its command for every
+// new selection, its own first one included: only a press on a row sets the column (BfNewListBoxNode),
+// which is taken back here.
+bool HudScoreboard::clickForDemo(int side)
+{
+    IGameClient* const client = demoClient();
+    if (!client) return false;
+    meme::BfListBoxData* const list = side == 1 ? m_enemyList : m_friendlyList;
+    const int column = list->m_column;
+    list->setColumn(-1);
+    const int id = column >= 0 ? getSelectedPlayer(side) : -1;   // a squad's heading has no player: -1
+    if (id >= 0) client->followDemoPlayer(id);
+    return true;
 }
 
 // Draws one player row and its score, status and selection indicators.
@@ -443,13 +519,14 @@ void HudScoreboard::paintRow(meme::BfListBoxData* list, world::IPlayer* player, 
     const int kitIcon = hudManager->getPlayerKitIcon(player, false, false);   // PE +0x64
     const int rankIcon = hudManager->getPlayerRankIcon(player);               // PE +0x68
     const bool ownSide = m_team == team;
-    const int side = ownSide ? 2 : 1;
+    // [CHOSEN, not recovered] In a demo team 1 is red and team 2 blue, as everywhere in the viewer.
+    const int side = m_demo ? (team == 2 ? 2 : 1) : ownSide ? 2 : 1;
 
     meme::Color text;
     if (!player->getIsAlive() || hudManager->isPlayerAlive(player))            // see the note above
         text = scoreboardDeadColors[side];
-    else if ((player->getSquadId() == m_squad && m_squad > 0 && ownSide)
-             || (player == world::playerManager->getLocalHumanPlayer() && m_isCommander))
+    else if ((player->getSquadId() == m_squad && m_squad > 0 && m_viewTeam == team)
+             || (player->getId() == m_player && m_isCommander))
         text = scoreboardSquadColors[side];
     else
         text = scoreboardNameColors[side];
@@ -480,7 +557,7 @@ void HudScoreboard::paintRow(meme::BfListBoxData* list, world::IPlayer* player, 
     // the kick-vote column's icon -------------------------------------------------------
     int voteIcon = 0;
     bool voteTarget = false;
-    if (ClientVoteManager::getInstance()->votingEnabled() && !player->getIsAIPlayer())
+    if (!m_demo && ClientVoteManager::getInstance()->votingEnabled() && !player->getIsAIPlayer())
     {
         if (ClientVoteManager::getInstance()->m_dword04)
         {
@@ -598,7 +675,7 @@ void HudScoreboard::paintRow(meme::BfListBoxData* list, world::IPlayer* player, 
 
     if (player->getId() == m_player)
     {
-        if (!m_toggleSquads) m_rowCount = m_currentRow;
+        if (!m_toggleSquads || m_demo) m_rowCount = m_currentRow;
         list->setRowHighlight(m_currentRow, 0.9960784316062927f, 0.7529411911964417f,
             0.08235294371843338f, 0.3499999940395355f, 0.0f, m_field028, m_rowHeight);
         ++m_currentRow;
@@ -672,6 +749,8 @@ void HudScoreboard::setPage(int page)
 // Handles selection of a scoreboard row.
 void HudScoreboard::singleClick(int side)
 {
+    if (clickForDemo(side))                                                    // [CHOSEN, not recovered]
+        return;
     if (HudVoteMap* const voteMap = hudManager->getVoteMap())                 // +0x228
     {
         if (voteMap->m_selected)                                               // +0x24

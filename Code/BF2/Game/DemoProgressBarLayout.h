@@ -30,7 +30,8 @@ const Rect panelNode = { -1000, panel.y, 2800, panel.h };
 
 // The controls row: the speeds at the left, -10 s / pause / +10 s with the time after them, each
 // team's tickets at the right. The camera row below it, at the left: a movie camera icon, the
-// smoothing levels, the roll mode, the cinematic view, the camera lock and the field of view.
+// smoothing levels, the roll mode, the cinematic view, the camera lock, the flight between players
+// and the field of view.
 const int rowY = 459;
 const int row2Y = 481;
 const int buttonH = 18;
@@ -55,6 +56,12 @@ const Rect rollButton = { smoothX0 + smoothLevels * smoothW + (smoothLevels - 1)
                           24, buttonH };
 const Rect cinemaButton = { rollButton.x + rollButton.w + 4, row2Y, 24, buttonH };
 const Rect lockButton = { cinemaButton.x + cinemaButton.w + 4, row2Y, 24, buttonH };
+// How the view gets from one player to the next (demoPlayerFlight): a box with the chosen way's icon,
+// and a click on it opens the list of them, upwards.
+enum Flight { Flight_Off, Flight_Jump, Flight_Straight, Flight_Overhead, flightCount };
+const Rect flightSelect = { lockButton.x + lockButton.w + 4, row2Y, 36, buttonH };
+const Rect flightMenu = { flightSelect.x, row2Y - 2 - flightCount * buttonH, flightSelect.w,
+                          flightCount * buttonH };
 
 // Each team's tickets, the pair centred on the right-hand space and mirrored about its middle:
 // team 1's count then its flag, team 2's flag then its count. The flags are the scoreboard's; a
@@ -83,13 +90,25 @@ const Rect sightButton = { fogX0 + fogLevels * smoothW + (fogLevels - 1) * smoot
                            buttonH };
 const Rect wallsButton = { sightButton.x + sightButton.w + 4, row2Y, 24, buttonH };
 
-// The field of view, after the camera lock: its name, a slider and its value in degrees. A line
+// The list of players over the bar, at the right, while Q frees the pointer (Menu/DemoPlayerListNode.h):
+// between the map in the corner and the bar, and clear of the demo controls in the middle; a wider
+// window has room for a wider one. A line with its symbol, then the rows.
+const int playerListRight = 794;
+const int playerListW = 130;
+const int playerListMoreW = 40;
+const int playerListY = 190;
+const int playerListHeader = 18;
+const int playerListRow = 15;
+const int playerListRows = 16;
+const int playerListH = playerListHeader + playerListRows * playerListRow;
+
+// The field of view, after the flight between players: its name, a slider and its value in degrees. A line
 // marks the original one, which catches the pointer this many pixels either side.
-const int fovMin = 20;
-const int fovMax = 140;
+const int fovMin = 5;
+const int fovMax = 160;
 const int fovOriginal = 90;                              // DemoConfig::renderFieldOfView's default
 const int fovSnapReach = 4;
-const Rect fovLabel = { lockButton.x + lockButton.w + 6, text2Y, 28, 14 };
+const Rect fovLabel = { flightSelect.x + flightSelect.w + 6, text2Y, 28, 14 };
 const Rect fovTrack = { fovLabel.x + fovLabel.w + 8, row2Y + 7, 169, 4 };
 const int fovHandleW = 5;
 const int fovHandleH = 14;
@@ -128,6 +147,10 @@ const int laneIconW = 12;
 // Captures and the followed player's marks are this wide, centred on their pixel; the match's
 // deaths and the vehicles lost are one pixel each.
 const int markW = 3;
+// The X over the followed player's deaths lane where he was dead for good, centred on its pixel: the
+// lane's red mark is where he was shot down. An odd width, with blank columns that make the picture
+// at least 8 wide.
+const int deadMarkW = 9;
 // The playhead and the hover line span the lanes.
 const int lineTop = 513;
 const int lineH = 77;
@@ -174,10 +197,11 @@ struct Layout
     int left, right;                         // the HUD's visible x range
     int trackX, trackWidth;
     int laneIconX, speedX0, smoothX0, fogX0;
-    Rect cameraIcon, rollButton, cinemaButton, lockButton;
+    Rect cameraIcon, rollButton, cinemaButton, lockButton, flightSelect, flightMenu;
     Rect fovLabel, fovTrack, fovValue, fovArea;
     Rect flag1, flag2, tickets1, tickets2, seekText, fogIcon, sightButton, wallsButton;
     Rect clickArea;
+    Rect playerList;
 };
 
 inline Layout layoutFor(int extra)
@@ -195,6 +219,8 @@ inline Layout layoutFor(int extra)
     l.rollButton = movedBy(rollButton, -extra);
     l.cinemaButton = movedBy(cinemaButton, -extra);
     l.lockButton = movedBy(lockButton, -extra);
+    l.flightSelect = movedBy(flightSelect, -extra);
+    l.flightMenu = movedBy(flightMenu, -extra);
     l.fovLabel = movedBy(fovLabel, -extra);
     l.fovTrack = movedBy(fovTrack, -extra);
     l.fovValue = movedBy(fovValue, -extra);
@@ -211,6 +237,10 @@ inline Layout layoutFor(int extra)
     l.clickArea.y = clickArea.y;
     l.clickArea.w = l.trackWidth + 2 * clickSlack;
     l.clickArea.h = clickArea.h;
+    l.playerList.w = playerListW + (extra < playerListMoreW ? extra : playerListMoreW);
+    l.playerList.x = playerListRight + extra - l.playerList.w;
+    l.playerList.y = playerListY;
+    l.playerList.h = playerListH;
     return l;
 }
 

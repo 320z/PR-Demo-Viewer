@@ -126,6 +126,7 @@ bool BF2HudManager::update(float delta, world::IPlayer* player, Vec3 direction)
                 hudAmmo->hideUnrecordedForDemo();
         }
         if (hudVehicleInformation) hudVehicleInformation->update(delta);
+        if (m_field120 && isScoreboardMode()) m_field120->update(true);
     }
     if (!player && hudMap && game && game->isPlayingDemo()) {
         IGameClient* const client = static_cast<IGameClient*>(game->queryInterface(IID_IGameClient));

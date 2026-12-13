@@ -5,11 +5,14 @@ Windows, without opening the game itself.
 
 - Opens any `.bf2demo` recorded by the PR client, with the list of your demos, their maps and dates.
 - Seek anywhere on a progress bar that marks captures, vehicles lost, deaths and kills.
+- The game's scoreboard, with both teams' squads, scores and kits: click a name to follow that player.
+- The list of players in the order the camera goes through them: drag a name to change it.
 - 0.25x to 8x speed, pause, -10 s / +10 s.
 - Free, third-person and first-person cameras. The third-person one can lock to a vehicle or to a
   soldier's aim, so it stays on a wheel or on a weapon as they turn.
+- From one player to the next with a cut, a jump, straight there, or up over the map as in GTA.
 - Field of view slider, fog levels, the followed player's line of sight, and players shown through walls.
-- English, Portuguese and Spanish.
+- English, Portuguese, Spanish and Russian.
 
 It only plays demos: the game in it cannot join or host a server.
 
@@ -48,14 +51,19 @@ opening another demo, which starts them again.
 
 | Input | Action |
 | --- | --- |
-| Q | Progress bar's buttons and demo controls |
-| Space, Shift + Space | Next and previous player; from the free camera, the player you are looking at |
+| Q | Progress bar's buttons, demo controls and the list of players: click a name to follow that player, drag it to change the order |
+| Space, Shift + Space | Next and previous player in that list; from the free camera, the player you are looking at |
+| P | Pause and play |
 | Right mouse button | Next camera: free, third person, first person |
 | Mouse, W/A/S/D, crouch/prone keys | Free camera: turn, fly, down and up (Shift is slow, sprint is fast) |
 | Mouse, mouse wheel | Third person: angle and distance |
 | W/S, A/D | Third person: move the camera up and down, and sideways |
 | E | Third person: lock the camera to the vehicle, the turret or the soldier's aim; the roll button in the bar keeps the horizon level |
-| Map and scoreboard keys | As in the game |
+| Up and down arrow keys | Third person: nearer and farther |
+| Left and right arrow keys | Field of view: narrower and wider |
+| X | Players through walls |
+| Tab (hold) | Scoreboard: click a name to follow that player |
+| Map keys | As in the game |
 
 [docs/demo-viewer.md](docs/demo-viewer.md) describes everything the viewer adds to the engine.
 

@@ -10,6 +10,7 @@
 #include <list>
 namespace dice { namespace meme { class System; class BfListBoxData; } }
 namespace dice { namespace hfe { namespace world { class IPlayer; } } }  // paintRow's subject
+namespace dice { namespace hfe { class IGameClient; } }                  // updateForDemo
 namespace dice { namespace hfe { namespace hud {
 class BF2HudManager;
 class IHudScoreboard {
@@ -64,6 +65,12 @@ private:
     friend struct HudScoreboardFixture;
     void handleHudEvent(unsigned int, EventNode*, void*);
     void resetCounters(int team); // 7A28B0, no bounds guard
+    // [CHOSEN, not recovered] OpenBF2 addition: the scoreboard while a demo plays, where nobody is the
+    // local player. Team 1 is on the left and team 2 on the right whoever is followed, each in its own
+    // colour; both are grouped by squad on the Squads page; the followed player stands in for the local
+    // one (his row and his squad are marked). A click on a player's row, on any page, follows him.
+    void updateForDemo(IGameClient* client);
+    bool clickForDemo(int side);
 
     meme::System* m_system; // +08 borrowed
     int m_rowCount, m_visibleRows, m_squad, m_player; // +0C..18:0,21,0,-1
@@ -86,6 +93,10 @@ private:
     meme::BfListBoxData* m_enemyList; // +370
     meme::BfListBoxData* m_enemyTotalList; // +374
     meme::BfListBoxData* m_finalList; // +378, allocation ends37C
+    // [CHOSEN, not recovered] OpenBF2 additions after the shipped record.
+    bool m_demo;             // the rows are a demo's
+    bool m_demoPageChosen;   // the demo scoreboard opened once: the page is the user's from then on
+    int  m_viewTeam;         // the team whose squad m_squad is: the local or the followed player's
 };
 } } }
 #endif

@@ -108,6 +108,9 @@ public:
     // +0x90  [CHOSEN, not recovered] OpenBF2 addition: the player the demo camera shows in first
     //        person, or -1. Player::hasFirstPersonView and Soldier treat that player as local.
     virtual int getDemoFirstPersonPlayerId() = 0;
+    // +0x94  [CHOSEN, not recovered] OpenBF2 addition: the demo camera follows this player, for the
+    //        scoreboard's click; false without a playing demo or such a player.
+    virtual bool followDemoPlayer(int playerId) = 0;
 };
 
 } // namespace hfe

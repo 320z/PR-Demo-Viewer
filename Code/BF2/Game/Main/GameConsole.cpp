@@ -258,7 +258,22 @@ void demoToggleCinematicView() { setDemoCinematicView(!demoCinematicView()); }
 void demoToggleCameraRoll() { setDemoCameraRollMode(!demoCameraRollMode()); }
 // demo.toggleCameraLock: the third-person view turns with the followed player's aim or vehicle.
 void demoToggleCameraLock() { setDemoCameraLock(!demoCameraLock()); }
-// demo.setFov <20..140>: the field of view, 90 = each view's own. demo.setFovToPointer is the slider's
+// demo.setPlayerFlight <0..3>: the view cuts to the player it changes to (0), jumps over to him (1), goes
+// straight there (2), or up over the map and down again (3); demo.togglePlayerFlightMenu: the bar's list
+// of them; demo.followPlayer <id>: what a click on the scoreboard does.
+void demoSetPlayerFlight(int flight)
+{
+    setDemoPlayerFlight(flight);
+    if (g_hudInformationLayer)
+        static_cast<HudInformationLayer*>(g_hudInformationLayer)->closeDemoFlightMenu();
+}
+void demoTogglePlayerFlightMenu()
+{
+    if (g_hudInformationLayer)
+        static_cast<HudInformationLayer*>(g_hudInformationLayer)->toggleDemoFlightMenu();
+}
+void demoFollowPlayer(int playerId) { queryGameClient()->followDemoPlayer(playerId); }
+// demo.setFov <5..160>: the field of view, 90 = each view's own. demo.setFovToPointer is the slider's
 // click; the slider follows the pointer by itself (HudInformationLayer::updateDemoFov), and its button
 // only keeps the click from reaching anything else.
 void demoSetFov(float degrees) { setDemoFieldOfView(degrees); }
@@ -293,6 +308,12 @@ BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCinematicView, demoToggleCinematicView,
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCameraRoll, demoToggleCameraRoll, queryGameClient() != 0,
                                    kGameConsoleTag)
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCameraLock, demoToggleCameraLock, queryGameClient() != 0,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setPlayerFlight, demoSetPlayerFlight, queryGameClient() != 0, int,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(togglePlayerFlightMenu, demoTogglePlayerFlightMenu, queryGameClient() != 0,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(followPlayer, demoFollowPlayer, queryGameClient() != 0, int,
                                    kGameConsoleTag)
 BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setFov, demoSetFov, queryGameClient() != 0, float, kGameConsoleTag)
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(setFovToPointer, demoSetFovToPointer, queryGameClient() != 0,

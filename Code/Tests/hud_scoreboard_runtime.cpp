@@ -86,7 +86,7 @@ int main() {
     alignas(HudScoreboard) unsigned char memory[sizeof(HudScoreboard)];std::memset(memory,0xa5,sizeof(memory));
     events.constructing=reinterpret_cast<HudScoreboard*>(memory);
     HudScoreboard* scoreboard=new(memory)HudScoreboard(nullptr);events.constructing=nullptr;
-    check(sizeof(HudScoreboard)==888&&sizeof(std::list<int>)==8,"native x86 Scoreboard size888 versus retail892");
+    check(sizeof(HudScoreboard)==896&&sizeof(std::list<int>)==8,"native x86 Scoreboard size888 versus retail892, then the demo viewer's 8");
     check(reinterpret_cast<char*>(&scoreboard->m_counters)-reinterpret_cast<char*>(scoreboard)==0x6c&&reinterpret_cast<char*>(&scoreboard->m_mutedPlayers)-reinterpret_cast<char*>(scoreboard)==0x358,"non-STL prefix/counter/list offsets");
     check(reinterpret_cast<char*>(&scoreboard->m_friendlyList)-reinterpret_cast<char*>(scoreboard)==0x364,"native list shifts trailing pointers by four bytes");
     check(scoreboard->m_rowCount==0&&scoreboard->m_visibleRows==21&&scoreboard->m_squad==0&&scoreboard->m_player==-1&&scoreboard->m_team==2&&scoreboard->m_selectedPlayer==-1,"Scoreboard integer defaults");

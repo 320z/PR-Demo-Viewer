@@ -8,6 +8,7 @@
 #include "DemoHeader.h"
 #include "DemoSpectatorCamera.h"
 #include "DemoTimeline.h"                     // [CHOSEN, not recovered] the progress bar's markers
+#include "DemoPlayerOrder.h"                  // [CHOSEN, not recovered] the viewer's list of players
 #include "../GameServer/ServerSettings.h"     // ds:0x8AAB7A0 - the header's server name
 #include "../../Core/System.h"
 #include "../IGame.h"                         // game->getCurrentMapName() - the header's map name
@@ -325,6 +326,7 @@ bool DemoRecorder::openPlaybackStream(const std::string& path)
         demoSpectatorCamera->setPlaybackStream(0);
         scanPlaybackTickRange(path);                          // [CHOSEN, not recovered]
         DemoTimeline::get().begin(this);                      // [CHOSEN, not recovered]
+        DemoPlayerOrder::get().clear();                       // [CHOSEN, not recovered]
         return true;
     }
     close();
@@ -748,6 +750,13 @@ bool DemoRecorder::previousPlayer()
     if (!demoSpectatorCamera)
         return false;
     return demoSpectatorCamera->previousPlayer();
+}
+
+bool DemoRecorder::followPlayer(int playerId)
+{
+    if (!demoSpectatorCamera)
+        return false;
+    return demoSpectatorCamera->followPlayer(playerId);
 }
 
 int DemoRecorder::getCurrentDemoPlayerId()

@@ -28,8 +28,10 @@ struct DemoTimelineEvent
         Capture     = 0,   // a control point taken: team = the new owner
         Neutralize  = 1,   // a control point lost to neutral: team = the team that lost it
         VehicleLost = 2,   // a vehicle destroyed: team = the vehicle's team
-        Kill        = 3,   // a kill event: player = killer (-1 for none), other = victim
-        Death       = 4    // a player killed: player = victim
+        Kill        = 3,   // a kill event, when the victim is shot down: player = killer (-1 for
+                           // none), other = victim
+        Death       = 4    // a player dead for good, at once or when nobody revived him in time:
+                           // player = victim
     };
 
     int kind;

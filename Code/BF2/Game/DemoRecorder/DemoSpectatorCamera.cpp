@@ -3,6 +3,7 @@
 #include "DemoSpectatorCamera.h"
 
 #include "DemoRecorder.h"
+#include "DemoPlayerOrder.h"              // [CHOSEN, not recovered] the order of the players
 #include "../DemoProgressBarLayout.h"     // [CHOSEN, not recovered] the fov slider's range
 #include "../IGame.h"
 #include "../SingletonServer.h"
@@ -17,6 +18,7 @@
 #include "../Utility/Vars.h"
 #include "../../Physics/HeightmapCluster.h"   // [CHOSEN, not recovered] the driven free camera's ground
 #include "../../Core/Ids.h"
+#include "../../Core/SettingsRepostitory.h" // [CHOSEN, not recovered] the overhead flight's view distance
 #include "../../Core/System.h"              // [CHOSEN, not recovered] the first-person view's clock
 #include "../../IO/Console/Console.h"
 #include "../../IO/Input/PlayerInput.h"
@@ -85,6 +87,26 @@ bool s_cameraRollMode = false;
 bool s_cameraLock = false;
 bool s_lockTilt = true;                        // the locked view tilts with what it follows
 bool s_freeFlying = true;                      // the view is the free camera
+int s_playerFlight = demoBar::Flight_Off;      // how the view gets to the player it changes to
+// The arrow keys (holdDemoViewKeys): which are held, and how fast the two values move now, in degrees
+// and in powers of two of the distance a second. Let go, the field of view coasts to a stop; one that
+// would stop by the original comes to rest on it, unless it started there.
+int    s_widerKey = 0;
+int    s_nearerKey = 0;
+double s_heldKeysClock = -1.0;
+float  s_fieldOfViewRate = 0.0f;
+float  s_fieldOfViewFrom = 0.0f;
+bool   s_fieldOfViewSettles = false;
+float  s_zoomRate = 0.0f;
+const float fieldOfViewKeyRate  = 45.0f;       // degrees a second, held, and from this field of view down
+                                               // as many as the view has, so that it narrows evenly
+const float fieldOfViewGather   = 0.30f;       // seconds, the time constants of its speed
+const float fieldOfViewCoast    = 0.16f;
+const float fieldOfViewCatch    = 2.5f;        // degrees either side of the original
+const float fieldOfViewFullLook = 20.0f;       // below it the mouse turns the free camera slower, as the
+                                               // picture is nearer
+const float zoomKeyRate         = 2.0f;        // a quarter, or four times, the distance in a second
+const float zoomKeyEase         = 0.10f;
 float s_fieldOfView = static_cast<float>(demoBar::fovOriginal);
 const float demoRollRate = 60.0f;               // degrees per second, A / D in the roll mode
 // The shipped free camera's speeds (FreeCamera.cpp registers the same variables).
@@ -108,6 +130,16 @@ inline float smoothFraction(float tau, float step)
     return tau > 0.0f ? 1.0f - std::exp(-step / tau) : 1.0f;
 }
 
+// Brings a speed toward the wanted one and returns the way gone meanwhile, exactly, so that it is the
+// same at every frame rate.
+inline float easeRate(float& rate, float wanted, float tau, float step)
+{
+    const float gained = smoothFraction(tau, step);
+    const float way = wanted * step + (rate - wanted) * tau * gained;
+    rate += (wanted - rate) * gained;
+    return way;
+}
+
 // [CHOSEN, not recovered] Space in the free camera (focusPlayerInView): the players it considers lie
 // within this angle of the middle of the view; the flight to the follow view takes from
 // focusMinSeconds, plus focusSecondsPerMetre for each metre to go, up to focusMaxSeconds.
@@ -115,8 +147,91 @@ const float focusConeDegrees     = 12.0f;
 const float focusMinSeconds      = 0.6f;
 const float focusSecondsPerMetre = 0.004f;
 const float focusMaxSeconds      = 1.8f;
+// The flight from one followed player to the next rises by this much of its length, up to a limit, so
+// that it passes over what stands between them; it keeps this far above the ground.
+const float flightLiftPerMetre   = 0.15f;
+const float flightMaxLift        = 90.0f;
+const float flightGroundGap      = 2.0f;
+// A flight into a first-person view ends this close to the player's eyes: past that the view would go
+// through his own head.
+const float flightEyeReach       = 0.6f;
 // A soldier stands on his position; the view aims at his chest.
 const float focusSoldierHeight   = 1.0f;
+
+// The overhead flight (see the header): its heights over the player, in metres, and from how far apart
+// it goes up to each. No higher than this share of what the view distance and the fog leave to see:
+// all the heights shrink together.
+const int   overheadLevels = 3;
+const float overheadHeights[overheadLevels]  = { 32.0f, 115.0f, 330.0f };
+const float overheadDistance[overheadLevels] = { 0.0f, 90.0f, 400.0f };
+const float overheadViewShare = 0.55f;
+// It reaches each height a little short and drifts on while it rests there.
+const float overheadDrift     = 0.93f;
+// Seconds: up to the first height, a rest, a jump, the way across, and down into the player's view.
+const float overheadRise      = 0.60f;
+const float overheadRest      = 0.20f;
+const float overheadJump      = 0.26f;
+const float overheadPanMin    = 0.60f;
+const float overheadPanMax    = 1.60f;
+const float overheadPanPerMetre = 0.0008f;
+const float overheadDrop      = 0.75f;
+// It rises over the player it leaves when he is no farther from the view than this.
+const float overheadLeftReach = 150.0f;
+// The ground stays at least this share of its height below it, over a hill on the way.
+const float overheadGroundGap = 0.5f;
+
+struct OverheadStep
+{
+    enum Kind { Rise, Jump, Rest, Pan, Drop };
+    Kind  kind;
+    float seconds;
+    float fromHeight, toHeight;
+    bool  arrived;                    // over the next player
+};
+
+// The flight's steps, for the heights up to top; from: the height it starts at, or 0 for a view that
+// has to rise first. Returns their count.
+int overheadSteps(float scale, int top, float from, float pan, OverheadStep* steps)
+{
+    int count = 0;
+    float height = from;
+    for (int i = 0; i <= top; ++i)
+    {
+        const float level = overheadHeights[i] * scale;
+        if (from > 0.0f && level <= from * 1.1f)
+            continue;                 // it is up there already
+        const OverheadStep climb = { count == 0 && from <= 0.0f ? OverheadStep::Rise : OverheadStep::Jump,
+                                     count == 0 && from <= 0.0f ? overheadRise : overheadJump, height,
+                                     level * overheadDrift, false };
+        const OverheadStep rest = { OverheadStep::Rest, overheadRest, level * overheadDrift, level, false };
+        steps[count++] = climb;
+        steps[count++] = rest;
+        height = level;
+    }
+    const OverheadStep across = { OverheadStep::Pan, pan, height, overheadHeights[top] * scale, false };
+    steps[count++] = across;
+    for (int i = top; i >= 0; --i)
+    {
+        const float level = overheadHeights[i] * scale;
+        const OverheadStep rest = { OverheadStep::Rest, overheadRest, level, level * overheadDrift, true };
+        steps[count++] = rest;
+        const OverheadStep down = { i > 0 ? OverheadStep::Jump : OverheadStep::Drop,
+                                    i > 0 ? overheadJump : overheadDrop, level * overheadDrift,
+                                    i > 0 ? overheadHeights[i - 1] * scale : level * overheadDrift, true };
+        steps[count++] = down;
+    }
+    return count;
+}
+const int overheadMaxSteps = 4 * overheadLevels + 1;
+
+inline float smoothStep(float t) { return t * t * (3.0f - 2.0f * t); }
+
+float groundHeight(float x, float z, float fallback)
+{
+    return world::heightmapCluster
+        ? reinterpret_cast<world::IHeightmapCluster*>(world::heightmapCluster)->getHeightInWorldCoords(x, z)
+        : fallback;
+}
 
 // A rotation (the matrix's three rows) as a unit quaternion and back, for the flight's turn.
 struct Quat
@@ -385,6 +500,34 @@ void setDemoCameraLock(bool on)
     s_cameraLock = on;
 }
 
+int demoPlayerFlight()
+{
+    return s_playerFlight;
+}
+
+void setDemoPlayerFlight(int flight)
+{
+    if (flight >= 0 && flight < demoBar::flightCount)
+        s_playerFlight = flight;
+}
+
+void holdDemoViewKeys(int wider, int nearer)
+{
+    if (wider != 0 && s_widerKey == 0)
+        s_fieldOfViewFrom = s_fieldOfView;
+    if (wider != 0)
+        s_fieldOfViewSettles = false;
+    else if (s_widerKey != 0)
+    {
+        const float original = static_cast<float>(demoBar::fovOriginal);
+        s_fieldOfViewSettles = std::fabs(s_fieldOfView + s_fieldOfViewRate * fieldOfViewCoast - original)
+                                   < fieldOfViewCatch
+                            && std::fabs(s_fieldOfViewFrom - original) >= fieldOfViewCatch;
+    }
+    s_widerKey  = wider;
+    s_nearerKey = nearer;
+}
+
 float demoFieldOfView()
 {
     return s_fieldOfView;
@@ -392,6 +535,8 @@ float demoFieldOfView()
 
 void setDemoFieldOfView(float degrees)
 {
+    s_fieldOfViewRate    = 0.0f;                   // a key's motion gives way
+    s_fieldOfViewSettles = false;
     s_fieldOfView = clampFloat(degrees, static_cast<float>(demoBar::fovMin), static_cast<float>(demoBar::fovMax));
 }
 
@@ -485,6 +630,15 @@ DemoSpectatorCamera::DemoSpectatorCamera(DemoRecorder* recorder)
     m_focusStart       = 0.0;
     m_focusSeconds     = focusMinSeconds;
     m_focusFrom        = m_transform;
+    m_focusLift        = 0.0f;
+    m_awaitingPlace    = false;
+    m_flight           = demoBar::Flight_Off;   // [CHOSEN, not recovered] the overhead flight
+    m_overheadStart[0] = m_overheadStart[1] = m_overheadStart[2] = 0.0f;
+    m_overheadHeading  = 0.0f;
+    m_overheadFrom     = 0.0f;
+    m_overheadScale    = 1.0f;
+    m_overheadTop      = 0;
+    m_overheadPan      = overheadPanMin;
     m_smoothHeight     = 0.0f;
     m_smoothShiftX     = 0.0f;
     m_smoothShiftZ     = 0.0f;
@@ -693,20 +847,208 @@ bool DemoSpectatorCamera::nextCamera()
 
 bool DemoSpectatorCamera::nextPlayer()
 {
-    leaveFirstPersonCockpit();                                // [CHOSEN] before the shown player changes
-    if (m_mode != Mode_FirstPerson)                           // [CHOSEN, not recovered] keep 1P
-        setMode(Mode_FollowPlayer);
-    updateSpectateTarget(1);
-    return true;
+    return switchPlayer(1);
 }
 
 bool DemoSpectatorCamera::previousPlayer()
 {
-    leaveFirstPersonCockpit();                                // [CHOSEN] before the shown player changes
-    if (m_mode != Mode_FirstPerson)                           // [CHOSEN, not recovered] keep 1P
+    return switchPlayer(-1);
+}
+
+// [CHOSEN, not recovered] The next (1) or previous (-1) player, as shipped, keeping the first person
+// and flying there (see the header).
+bool DemoSpectatorCamera::switchPlayer(int direction)
+{
+    const Mat4 from = m_transform;
+    const int before = m_mode != Mode_FreeCamera ? m_currentPlayerId : -1;
+    leaveFirstPersonCockpit();                                // before the shown player changes
+    if (m_mode != Mode_FirstPerson)
         setMode(Mode_FollowPlayer);
-    updateSpectateTarget(-1);
+    updateSpectateTarget(direction);
+    if (m_mode != Mode_FreeCamera && m_currentPlayerId != before)
+        flyToCurrentPlayer(from, before);
     return true;
+}
+
+// [CHOSEN, not recovered] See the header. From the free camera the orbit starts on the camera's side of
+// the player, as with focusPlayerInView, but no higher than flies well over a soldier's shoulder.
+bool DemoSpectatorCamera::followPlayer(int playerId)
+{
+    world::IPlayer* const player = playerId >= 0 ? world::playerManager->getPlayerFromId(playerId) : 0;
+    if (!player || m_playbackMode || viewHeldForSeek())
+        return false;
+    if (m_mode != Mode_FreeCamera && m_currentPlayerId == playerId)
+        return true;
+    const Mat4 from = m_transform;
+    const int before = m_mode != Mode_FreeCamera ? m_currentPlayerId : -1;
+    leaveFirstPersonCockpit();                                // before the shown player changes
+    if (m_mode == Mode_FreeCamera)
+    {
+        setMode(Mode_FollowPlayer);
+        m_followShiftX = m_followHeight = m_followShiftZ = 0.0f;
+        if (hasPlace(player))
+        {
+            const Vec3& position = world::getRootParent(player->getVehicle())->getAbsolutePosition();
+            float back[3] = { from.m[12] - position.x, from.m[13] - position.y, from.m[14] - position.z };
+            if (back[0] * back[0] + back[2] * back[2] > 1.0f)
+            {
+                normaliseVector(back);
+                orbitAngles(back, m_yaw, m_pitch);
+                m_pitch = clampFloat(m_pitch, 5.0f, 35.0f);
+                m_lockApplied = false;                        // the world's angles; a locked view takes them over
+            }
+        }
+    }
+    m_focusActive     = false;
+    m_currentPlayerId = playerId;
+    flyToCurrentPlayer(from, before);
+    return true;
+}
+
+// [CHOSEN, not recovered] A dead player's vehicle is his own camera, which stays where he died; one who
+// has not spawned since he joined has his at the world's origin.
+bool DemoSpectatorCamera::hasPlace(world::IPlayer* player)
+{
+    world::IObject* const vehicle = player ? player->getVehicle() : 0;
+    if (!vehicle)
+        return false;
+    if (player->getIsAlive())
+        return true;
+    const Vec3& position = world::getRootParent(vehicle)->getAbsolutePosition();
+    return std::fabs(position.x) > 0.5f || std::fabs(position.z) > 0.5f;
+}
+
+// [CHOSEN, not recovered] True while the followed player has no place yet: the view stays where it is.
+// Once he has one, it goes there.
+bool DemoSpectatorCamera::awaitPlace(world::IPlayer* player)
+{
+    if (!hasPlace(player))
+    {
+        m_awaitingPlace = true;
+        m_focusActive   = false;
+        return true;
+    }
+    if (m_awaitingPlace)
+        flyToCurrentPlayer(m_transform);
+    return false;
+}
+
+// [CHOSEN, not recovered] The view was at from, on leftPlayerId or on nobody (-1), and now belongs to the
+// current player: the flight there, as long as focusPlayerInView's for the same distance.
+void DemoSpectatorCamera::flyToCurrentPlayer(const Mat4& from, int leftPlayerId)
+{
+    world::IPlayer* const player = getCurrentPlayer();
+    m_focusActive   = false;
+    m_awaitingPlace = player && !hasPlace(player);
+    if (!player || m_awaitingPlace || s_playerFlight == demoBar::Flight_Off || !g_system)
+        return;
+    const Vec3& position = world::getRootParent(player->getVehicle())->getAbsolutePosition();
+    const float way[3] = { position.x - from.m[12], position.y - from.m[13], position.z - from.m[14] };
+    const float distance = std::sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+    m_focusFrom    = from;
+    m_focusSeconds = clampFloat(focusMinSeconds + distance * focusSecondsPerMetre, focusMinSeconds,
+                                focusMaxSeconds);
+    m_flight       = s_playerFlight;
+    m_focusLift    = m_flight == demoBar::Flight_Jump
+                   ? clampFloat(distance * flightLiftPerMetre, 0.0f, flightMaxLift) : 0.0f;
+    m_focusStart   = g_system->getWallClockTime();
+    m_focusActive  = true;
+    if (m_flight == demoBar::Flight_Overhead)
+        startOverheadFlight(from, leftPlayerId, distance);
+}
+
+// [CHOSEN, not recovered] See the header: what the overhead flight starts from, and how long it takes.
+void DemoSpectatorCamera::startOverheadFlight(const Mat4& from, int leftPlayerId, float distance)
+{
+    float seen = 1000.0f;
+    if (settings)
+    {
+        static const int noView = 0;
+        static const Vec4 noFog = { 0.0f, 0.0f, 0.0f, 0.0f };
+        const int view = settings->intGet(std::string("GSViewDistance"), noView);
+        const Vec4 fog = settings->Vec4Get(std::string("GSFogStartEndAndBase"), noFog);
+        if (view > 0)
+            seen = static_cast<float>(view);
+        if (fog.y > 0.0f && fog.y < seen)
+            seen = fog.y;
+    }
+    const float highest = overheadHeights[overheadLevels - 1];
+    m_overheadScale = clampFloat(seen * overheadViewShare / highest, 0.2f, 1.0f);
+
+    // Over the player it leaves; over the view itself when there is none, when the view had not got to
+    // him yet, or when it is up there.
+    for (int i = 0; i < 3; ++i)
+        m_overheadStart[i] = from.m[12 + i];
+    m_overheadFrom = 0.0f;
+    const float above = from.m[13] - groundHeight(from.m[12], from.m[14], from.m[13]);
+    world::IPlayer* const left = leftPlayerId >= 0 ? world::playerManager->getPlayerFromId(leftPlayerId) : 0;
+    if (from.m[9] < -0.98f && above > overheadHeights[0] * m_overheadScale * 0.6f)
+    {
+        m_overheadFrom      = above;
+        m_overheadStart[1] -= above;
+    }
+    else if (hasPlace(left))
+    {
+        const Vec3& position = world::getRootParent(left->getVehicle())->getAbsolutePosition();
+        const float x = position.x - from.m[12], z = position.z - from.m[14];
+        if (x * x + z * z < overheadLeftReach * overheadLeftReach)
+        {
+            m_overheadStart[0] = position.x;
+            m_overheadStart[1] = position.y;
+            m_overheadStart[2] = position.z;
+        }
+    }
+    Mat4 axes = from;
+    squareAxes(axes);
+    levelAxes(axes, false);
+    m_overheadHeading = std::atan2(axes.m[8], axes.m[10]);
+
+    m_overheadTop = 0;
+    for (int i = 1; i < overheadLevels; ++i)
+        if (distance >= overheadDistance[i]
+            || overheadHeights[i] * m_overheadScale <= m_overheadFrom * 1.1f)
+            m_overheadTop = i;
+    m_overheadPan = clampFloat(overheadPanMin + distance * overheadPanPerMetre, overheadPanMin, overheadPanMax);
+    OverheadStep steps[overheadMaxSteps];
+    const int count = overheadSteps(m_overheadScale, m_overheadTop, m_overheadFrom, m_overheadPan, steps);
+    m_focusSeconds = 0.0f;
+    for (int i = 0; i < count; ++i)
+        m_focusSeconds += steps[i].seconds;
+}
+
+// [CHOSEN, not recovered] The overhead flight's view straight down: across, 0 to 1 of the way from the
+// place it left to the current player, this high over the two. The screen's up turns on the way to
+// where that player's own view (m_transform) looks, so that the drop into it only has to tilt.
+void DemoSpectatorCamera::overheadView(float across, float height, Mat4& out)
+{
+    const Vec3& to = world::getRootParent(getCurrentPlayer()->getVehicle())->getAbsolutePosition();
+    Mat4 axes = m_transform;
+    squareAxes(axes);
+    levelAxes(axes, false);
+    const float pi = 3.14159265f;
+    float turn = std::atan2(axes.m[8], axes.m[10]) - m_overheadHeading;
+    while (turn > pi)
+        turn -= 2.0f * pi;
+    while (turn < -pi)
+        turn += 2.0f * pi;
+    const float heading = m_overheadHeading + turn * across;
+    const float upX = std::sin(heading), upZ = std::cos(heading);
+    out = m_transform;
+    out.m[0] = upZ;  out.m[1] = 0.0f;  out.m[2]  = -upX;
+    out.m[4] = upX;  out.m[5] = 0.0f;  out.m[6]  = upZ;
+    out.m[8] = 0.0f; out.m[9] = -1.0f; out.m[10] = 0.0f;
+    out.m[12] = m_overheadStart[0] + (to.x - m_overheadStart[0]) * across;
+    out.m[13] = m_overheadStart[1] + (to.y - m_overheadStart[1]) * across + height;
+    out.m[14] = m_overheadStart[2] + (to.z - m_overheadStart[2]) * across;
+    const float lowest = groundHeight(out.m[12], out.m[14], out.m[13] - height) + height * overheadGroundGap;
+    if (out.m[13] < lowest)
+        out.m[13] = lowest;
+}
+
+// [CHOSEN, not recovered] The first-person view is the player's own only once the flight to it is over.
+bool DemoSpectatorCamera::inFirstPerson() const
+{
+    return m_mode == Mode_FirstPerson && !m_focusActive;
 }
 
 int DemoSpectatorCamera::getCurrentDemoPlayerId()
@@ -714,45 +1056,72 @@ int DemoSpectatorCamera::getCurrentDemoPlayerId()
     return m_currentPlayerId;
 }
 
-// Follows the next alive player in a vehicle, wrapping over the 256 ids.
+// Follows the next alive player in a vehicle, wrapping; direction 0 keeps the current one as the first
+// candidate.
+// [CHOSEN, not recovered] As shipped it goes over the 256 ids; here down the viewer's list of players
+// (1) or up it (-1), which starts in that order and the user can change (DemoPlayerOrder.h). With
+// nobody followed it starts at that end of the list.
 void DemoSpectatorCamera::updateSpectateTarget(int direction)
 {
-    // The shipped local type: direction 0 keeps the current id as the first candidate.
-    struct candidate_t
+    m_focusActive = false;
+    const std::vector<int>& order = DemoPlayerOrder::get().players();
+    const int count = static_cast<int>(order.size());
+    const int step = direction < 0 ? -1 : 1;
+    int at = -1;
+    if (getCurrentPlayer())
+        for (int i = 0; i < count; ++i)
+            if (order[i] == m_currentPlayerId)
+                at = i;
+    if (at < 0)
+        at = step > 0 ? 0 : count - 1;
+    else if (direction != 0)
+        at += step;
+    for (int tries = 0; tries < count; ++tries, at += step)
     {
-        candidate_t(int dir, int playerId)
-        {
-            this->dir = dir;
-            id        = playerId;
-            if (this->dir < -1)
-                this->dir = -1;
-            if (this->dir > 1)
-                this->dir = 1;
-            if (this->dir == 0)
-                this->dir = 1;
-            else
-                id = (this->dir + id + 256) % 256;
-        }
-
-        int dir;
-        int id;
-    };
-
-    m_focusActive = false;                                        // [CHOSEN, not recovered]
-    const int start = getCurrentPlayer() ? m_currentPlayerId : 0;
-    candidate_t candidate(direction, start);
-    for (int tries = 0; tries < 256; ++tries)
-    {
-        world::IPlayer* player = world::playerManager->getPlayerFromId(candidate.id);
+        const int id = order[(at + count) % count];
+        world::IPlayer* const player = world::playerManager->getPlayerFromId(id);
         if (player && player->getIsAlive() && player->getVehicle())
         {
-            m_currentPlayerId = candidate.id;
+            m_currentPlayerId = id;
             break;
         }
-        candidate.id = (candidate.dir + candidate.id + 256) % 256;
     }
     if (!getCurrentPlayer())
         setMode(Mode_FreeCamera);
+}
+
+// [CHOSEN, not recovered] See the header: the field of view and the third-person view's distance move on
+// with the arrow keys, by the wall clock - the same at every playback speed and in a pause.
+void DemoSpectatorCamera::easeHeldKeys(double now)
+{
+    const float step = s_heldKeysClock >= 0.0 && now > s_heldKeysClock
+                     ? clampFloat(static_cast<float>(now - s_heldKeysClock), 0.0f, 0.1f) : 0.0f;
+    s_heldKeysClock = now;
+
+    const float original = static_cast<float>(demoBar::fovOriginal);
+    if (s_fieldOfViewSettles)
+    {
+        s_fieldOfView += (original - s_fieldOfView) * smoothFraction(fieldOfViewCoast, step);
+        if (std::fabs(s_fieldOfView - original) < 0.02f)
+            setDemoFieldOfView(original);
+    }
+    else if (s_widerKey != 0 || s_fieldOfViewRate != 0.0f)
+    {
+        float rate = s_fieldOfViewRate;
+        const float way = easeRate(rate, s_widerKey * fieldOfViewKeyRate,
+                                   s_widerKey != 0 ? fieldOfViewGather : fieldOfViewCoast, step);
+        const float pace = s_fieldOfView < fieldOfViewKeyRate ? s_fieldOfView / fieldOfViewKeyRate : 1.0f;
+        setDemoFieldOfView(s_fieldOfView + way * pace);
+        const bool between = s_fieldOfView > demoBar::fovMin && s_fieldOfView < demoBar::fovMax;
+        if (between && (s_widerKey != 0 || std::fabs(rate) > 0.1f))
+            s_fieldOfViewRate = rate;                         // else it is at an end, or at rest
+    }
+
+    const float zoom = easeRate(s_zoomRate, s_nearerKey * zoomKeyRate, zoomKeyEase, step);
+    if (s_nearerKey == 0 && std::fabs(s_zoomRate) < 0.01f)
+        s_zoomRate = 0.0f;
+    if (zoom != 0.0f && m_mode == Mode_FollowPlayer && !viewHeldForSeek())
+        m_followDistance = clampFloat(m_followDistance * std::pow(2.0f, -zoom), *g_offsetMinDistance, 1000.0f);
 }
 
 void DemoSpectatorCamera::getPlaybackMatrixAndFOV(Mat4* out, float* fov, float interpolation)
@@ -762,18 +1131,25 @@ void DemoSpectatorCamera::getPlaybackMatrixAndFOV(Mat4* out, float* fov, float i
     if (!out)
         return;
 
+    if (!m_playbackMode && g_system)                          // [CHOSEN, not recovered]
+        easeHeldKeys(g_system->getWallClockTime());
+
     if (!m_playbackMode && viewHeldForSeek())                 // [CHOSEN, not recovered]
     {
         if (demoViewFrameHook)
-            demoViewFrameHook(getCurrentPlayer() ? m_currentPlayerId : -1, m_mode == Mode_FirstPerson);
+            demoViewFrameHook(getCurrentPlayer() ? m_currentPlayerId : -1, inFirstPerson());
     }
     else if (!m_playbackMode)
     {
-        syncFirstPersonView();                                // [CHOSEN, not recovered]
         // [CHOSEN, not recovered] the cinematic camera's wall-clock step (the exact time stands
         // still while the demo is paused); a mode change is a cut.
         // No system, no wall clock (a harness): every view is then a cut.
         const double now = g_system ? g_system->getWallClockTime() : 0.0;
+        // A flight that is over ends before the view is worked out, so that a first-person view starts
+        // whole: the player's own model and the view from his eyes in the same frame.
+        if (m_focusActive && now - m_focusStart >= m_focusSeconds)
+            m_focusActive = false;
+        syncFirstPersonView();                                // [CHOSEN, not recovered]
         m_smoothStep = m_smoothClock >= 0.0 && now > m_smoothClock
                      ? static_cast<float>(now - m_smoothClock) : 0.0f;
         if (m_smoothStep > 0.1f)
@@ -795,7 +1171,7 @@ void DemoSpectatorCamera::getPlaybackMatrixAndFOV(Mat4* out, float* fov, float i
             applyFocusTransition(now);
         // [CHOSEN, not recovered] the viewer's overlay and fog (DemoViewerOverlay.h).
         if (demoViewFrameHook)
-            demoViewFrameHook(getCurrentPlayer() ? m_currentPlayerId : -1, m_mode == Mode_FirstPerson);
+            demoViewFrameHook(getCurrentPlayer() ? m_currentPlayerId : -1, inFirstPerson());
     }
     else
     {
@@ -884,6 +1260,7 @@ void DemoSpectatorCamera::setMode(Mode mode)
     s_freeFlying = mode == Mode_FreeCamera;                       // [CHOSEN, not recovered]
     if (mode == Mode_FreeCamera)
     {
+        m_awaitingPlace = false;                                  // [CHOSEN, not recovered]
         if (world::FreeCamera* freeCamera = getFreeCamera())
             freeCamera->setAbsoluteTransformation(m_transform);
     }
@@ -922,6 +1299,17 @@ void DemoSpectatorCamera::updateFirstPersonMatrix()
     if (!camera)
     {
         updateLookAtMatrix();
+        return;
+    }
+    if (awaitPlace(player))
+        return;
+    // On the way there the view's end is the player's eyes, or his seat's camera, with nothing of the
+    // first-person view set up yet.
+    if (m_focusActive)
+    {
+        if (player->getVehicle() != player->getDefaultVehicle()
+            || !demoSoldierView(player->getVehicle(), m_transform))
+            m_transform = camera->getTransformation(0.0f);
         return;
     }
 
@@ -983,7 +1371,7 @@ void DemoSpectatorCamera::leaveFirstPersonCockpit()
 
 int DemoSpectatorCamera::getFirstPersonPlayerId()
 {
-    return m_mode == Mode_FirstPerson && getCurrentPlayer() ? m_currentPlayerId : -1;
+    return inFirstPerson() && getCurrentPlayer() ? m_currentPlayerId : -1;
 }
 
 // [CHOSEN, not recovered] When the player shown in first person changes - entering or leaving the
@@ -1120,9 +1508,11 @@ void DemoSpectatorCamera::startShortFlight()
     if (!g_system)
         return;
     m_focusFrom    = m_transform;
+    m_focusLift    = 0.0f;
     m_focusSeconds = focusMinSeconds;
     m_focusStart   = g_system->getWallClockTime();
     m_focusActive  = true;
+    m_flight       = demoBar::Flight_Off;
 }
 
 // [CHOSEN, not recovered] The lock went off: the orbit's angles and its point count from the world
@@ -1291,6 +1681,8 @@ void DemoSpectatorCamera::updateLookAtMatrix()
     world::IObject* const vehicle = player->getVehicle();
     if (!vehicle)
         return;
+    if (awaitPlace(player))                                   // [CHOSEN, not recovered]
+        return;
 
     world::IObject* const root = world::getRootParent(vehicle);
     float distance = root->getVisualBoundingRadius();
@@ -1382,18 +1774,20 @@ bool DemoSpectatorCamera::focusPlayerInView()
     if (seconds > focusMaxSeconds)
         seconds = focusMaxSeconds;
     m_focusSeconds = seconds;
+    m_focusLift    = 0.0f;                        // nothing stands between: the player was in view
     m_focusStart   = g_system->getWallClockTime();
     m_focusActive  = true;
+    m_flight       = demoBar::Flight_Off;         // this one is always the same
     return true;
 }
 
-// [CHOSEN, not recovered] Eases m_transform (the follow view, worked out this frame) in from
-// m_focusFrom: the place along a straight line, the turn the shorter way round, both slow at the
-// start and at the end. The follow view moves with its player, so the flight ends on him wherever
-// he went.
+// [CHOSEN, not recovered] Eases m_transform (the player's view, worked out this frame) in from
+// m_focusFrom, or takes the overhead flight's step (overheadSteps): the place along a straight line, or an arc over it (m_focusLift), the turn the shorter
+// way round, both slow at the start and at the end. The view moves with its player, so the flight ends
+// on him wherever he went.
 void DemoSpectatorCamera::applyFocusTransition(double now)
 {
-    if (m_mode != Mode_FollowPlayer || !getCurrentPlayer() || m_focusSeconds <= 0.0f)
+    if (m_mode == Mode_FreeCamera || !getCurrentPlayer() || m_focusSeconds <= 0.0f)
     {
         m_focusActive = false;
         return;
@@ -1406,12 +1800,74 @@ void DemoSpectatorCamera::applyFocusTransition(double now)
     }
     if (t < 0.0f)
         t = 0.0f;
-    const float s = t * t * (3.0f - 2.0f * t);
+
+    // The two ends of the blend: the whole flight's, or the overhead flight's step's.
+    Mat4 start = m_focusFrom;
+    Mat4 end = m_transform;
+    if (m_flight == demoBar::Flight_Overhead)
+    {
+        if (!getCurrentPlayer()->getVehicle())
+        {
+            m_focusActive = false;
+            return;
+        }
+        OverheadStep steps[overheadMaxSteps];
+        const int count = overheadSteps(m_overheadScale, m_overheadTop, m_overheadFrom, m_overheadPan, steps);
+        float into = static_cast<float>(now - m_focusStart);
+        int at = 0;
+        while (at < count - 1 && into >= steps[at].seconds)
+            into -= steps[at++].seconds;
+        const OverheadStep& step = steps[at];
+        t = clampFloat(into / step.seconds, 0.0f, 1.0f);
+        if (step.kind == OverheadStep::Rise)
+        {
+            overheadView(0.0f, step.toHeight, end);
+        }
+        else if (step.kind == OverheadStep::Drop)
+        {
+            overheadView(1.0f, step.fromHeight, start);
+        }
+        else
+        {
+            const float eased = step.kind == OverheadStep::Rest ? t : smoothStep(t);
+            const float across = step.kind == OverheadStep::Pan ? eased : step.arrived ? 1.0f : 0.0f;
+            // By ratio: each jump looks as long as the next.
+            const float height = step.fromHeight * std::pow(step.toHeight / step.fromHeight, eased);
+            Mat4 view;
+            overheadView(across, height, view);
+            m_transform = view;
+            return;
+        }
+    }
+    const float s = smoothStep(t);
 
     Mat4 blended = m_transform;
-    rowsFromQuat(slerp(quatFromRows(m_focusFrom), quatFromRows(m_transform), s), blended);
+    rowsFromQuat(slerp(quatFromRows(start), quatFromRows(end), s), blended);
     for (int i = 12; i < 15; ++i)
-        blended.m[i] = m_focusFrom.m[i] + (m_transform.m[i] - m_focusFrom.m[i]) * s;
+        blended.m[i] = start.m[i] + (end.m[i] - start.m[i]) * s;
+    if (m_flight == demoBar::Flight_Jump || m_flight == demoBar::Flight_Straight)
+    {
+        blended.m[13] += m_focusLift * 4.0f * s * (1.0f - s);
+        // Above the ground on the way; at both ends the view is where its player's is, a tunnel's or a
+        // cellar's included.
+        if (world::heightmapCluster)
+        {
+            const float ground = reinterpret_cast<world::IHeightmapCluster*>(world::heightmapCluster)
+                                     ->getHeightInWorldCoords(blended.m[12], blended.m[14]) + flightGroundGap;
+            const float weight = clampFloat(8.0f * (s < 0.5f ? s : 1.0f - s), 0.0f, 1.0f);
+            if (ground > blended.m[13])
+                blended.m[13] += (ground - blended.m[13]) * weight;
+        }
+    }
+    // Into a first-person view: over once the view is about to go through the player's head.
+    if (m_mode == Mode_FirstPerson && t > 0.5f)
+    {
+        float left = 0.0f;
+        for (int i = 12; i < 15; ++i)
+            left += (m_transform.m[i] - blended.m[i]) * (m_transform.m[i] - blended.m[i]);
+        if (left < flightEyeReach * flightEyeReach)
+            m_focusSeconds = 0.0f;                // the next view ends it
+    }
     m_transform = blended;
 }
 
@@ -1456,7 +1912,8 @@ void DemoSpectatorCamera::driveFreeCamera(const io::PlayerInput& input, float de
     const float metres = speed * 20.0f;
 
     // What the controls ask, then eased toward it.
-    const float lookRate = 100.0f * lookStep / deltaTime;      // the sample's whole mouse movement as a rate
+    const float lookPace = s_fieldOfView < fieldOfViewFullLook ? s_fieldOfView / fieldOfViewFullLook : 1.0f;
+    const float lookRate = 100.0f * lookPace * lookStep / deltaTime;   // the sample's whole mouse movement as a rate
     const float turn[3] = { lookX * lookRate, lookY * lookRate, rollMode ? -side * demoRollRate : 0.0f };
     const float move[3] = { rollMode ? 0.0f : side * metres, forward * metres,
                             (up ? metres : 0.0f) - (down ? metres : 0.0f) };

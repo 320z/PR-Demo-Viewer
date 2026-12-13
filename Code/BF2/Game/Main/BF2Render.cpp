@@ -383,8 +383,11 @@ bool BF2Render::render(double frameTime, DemoRecorder* recorder)
         const float scale = demoFieldOfViewScale();
         const float narrower = scale < 1.0f ? scale : 1.0f;
         dx9rend::IRenderView* const view = m_renderer->getRenderView();
+        // A scope in a narrow view stops at half a degree: past that nothing can be made out in it.
+        const float narrowestScope = 0.009f;
         if (shownFov > 0.0f)
-            view->setAdjustedFov(shownFov * narrower);             // +0x18, as the local path
+            view->setAdjustedFov(shownFov * narrower > narrowestScope ? shownFov * narrower
+                                                                      : narrowestScope);   // +0x18, as the local path
         else
             view->setFov(fov * narrower);                          // +0x1C
         if (scale > 1.0f)

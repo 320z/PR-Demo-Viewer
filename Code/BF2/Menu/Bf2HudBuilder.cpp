@@ -30,6 +30,7 @@
 #include "Bf2ObjectMarkerNode.h"
 #include "Bf2ObjectSelectionNode.h"
 #include "Bf2TransformNode.h"
+#include "DemoPlayerListNode.h"
 #include "../Core/Debug.h"
 #include "../Core/StringUtil.h"
 #include "../Game/HudInformationLayer.h"
@@ -1828,6 +1829,25 @@ bool Bf2HudBuilder::createListNode(std::string parent, std::string name, int x, 
     list->setSelectionAlphaForHud(0.5f);
     list->setScrollOffsetForHud(1.0f);
     list->setField109ForHud(false);
+    transform->setChild(1, list);
+    return registerNode(parent, transform, list, 0);
+}
+
+// [CHOSEN, not recovered] See the header; the nodes as createListNode's.
+bool Bf2HudBuilder::createDemoPlayerListNode(std::string parent, std::string name, int x, int y,
+                                             int width, int height)
+{
+    if (!m_system)
+        return false;
+    // The bar's own pictures (DemoViewerHudFiles.cpp).
+    const meme::DemoPlayerListNode::Pictures pictures = {
+        m_system->loadTexture("Ingame/DemoProgress/bar_camera.dds", true),
+        m_system->loadTexture("Ingame/DemoProgress/bar_order.dds", true),
+        m_system->loadTexture("Ingame/DemoProgress/bar_grip.dds", true)
+    };
+    meme::DemoPlayerListNode* const list = new meme::DemoPlayerListNode(
+        (name + "ListNode").c_str(), m_system->loadFont("Fonts/commRoseFontLocalBold_9.dif"), pictures);
+    meme::Bf2TransformNode* const transform = new meme::Bf2TransformNode(name.c_str(), x, y, width, height);
     transform->setChild(1, list);
     return registerNode(parent, transform, list, 0);
 }

@@ -7,6 +7,9 @@
 //     Menu_client.zip, HUD/Texture/Ingame/DemoProgress/ (DemoViewerHudFiles.cpp makes both);
 //   - the demo controls (Q, HudElementsDemoRecComm.con): click areas that match the buttons'
 //     drawings, since the viewer shows the pointer there, and the viewer's actions on four buttons;
+//   - the list of players at the right with the demo controls: a node of OpenBF2's own
+//     (DemoPlayerListNode.h), which no HUD script can make;
+//   - the scoreboard (Tab, HudElementsScoreboard.con): its help line says what a click does in a demo;
 //   - the cinematic view: "hudBuilder.setNodeLogicShowVariable AND DemoCinematicView 0" after the
 //     show condition of each part of the game's HUD it hides, in the scripts that make those parts.
 // The game's archives have none of it, and changed archives would not do: the game's own BF2.exe
@@ -122,6 +125,30 @@ void changeDemoControls(Bf2HudBuilder& builder, meme::System& system)
         builder.setActiveObject(roseParent, std::string(action.button) + "LabelTextNode");
         builder.setTextNodeString(action.label);
     }
+}
+
+// ---- the scoreboard (Tab) ----
+
+// In a demo the pointer is out with the scoreboard and a click on a player's row follows him
+// (HudScoreboard::clickForDemo), so the game's line about the right mouse button gives way to that.
+const char scoreboardParent[] = "Scoreboard";
+const char scoreboardHelp[] = "ActivateMouseHelpText";
+
+void changeScoreboard(Bf2HudBuilder& builder, meme::System& system)
+{
+    // AND joins the line's own condition, as in hideInCinematicView below.
+    if (!system.findNamedObject(scoreboardParent) || !objectNamed<meme::Bf2TextNode>(system, scoreboardHelp)
+        || !system.findNamedObject((std::string(scoreboardHelp) + "CullNode").c_str()))
+        return;
+    builder.setActiveObject(scoreboardParent, scoreboardHelp);
+    builder.setNodeLogicShowVariable("AND", "DemoShow", 0);
+    builder.createTextNode(scoreboardParent, "DemoScoreboardHelpText", 10, 542, 780, 18);
+    builder.setTextNodeStyle("Fonts/hudFontLocalBold_9.dif", 0);
+    builder.setTextNodeString("Click a name to follow that player");
+    builder.setNodeColor(0.784f, 0.784f, 0.784f, 1.0f);
+    builder.setNodeShowVariable("DemoShow");
+    // The Manage page has the packet loss there.
+    builder.setNodeLogicShowVariable("AND", "ToggleManage", 0);
 }
 
 // ---- the cinematic view ----
@@ -293,6 +320,10 @@ void addDemoViewerHudContent(Bf2HudBuilder& builder, menu::Ref2System& system, c
     if (!system.findNamedObject("DemoProgress"))
         return;
     changeDemoControls(builder, system);
+    // A part of the bar's controls that HUD script has no words for.
+    const demoBar::Rect list = demoBar::layoutFor(demoBar::builtExtra()).playerList;
+    builder.createDemoPlayerListNode("DemoProgressControls", "DemoPlayerList", list.x, list.y, list.w, list.h);
+    changeScoreboard(builder, system);
     hideInCinematicView(builder, system, hudScript);
 }
 

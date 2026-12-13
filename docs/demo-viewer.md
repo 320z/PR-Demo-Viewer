@@ -32,17 +32,44 @@ see [HUD content](#hud-content).
 
 | Input | Action |
 | --- | --- |
-| Space | Next player. In the free camera, it follows the player nearest the middle of the view (within 12°) in third person, flying there from the camera's place; with nobody there, the next player |
-| Shift + Space | Previous player |
+| Space | Next player, down the [list of players](#list-of-players). In the free camera, it follows the player nearest the middle of the view (within 12°) in third person, flying there from the camera's place; with nobody there, the next player |
+| Shift + Space | Previous player, up the list |
+| P | Pause and play |
 | Right mouse (alt fire) | Next camera: free → third person → first person → free |
 | Mouse, W/A/S/D, crouch/prone | Free camera: turn, fly, down/up. Shift is slow, sprint is fast |
 | Mouse, mouse wheel | Third person: angle and distance |
 | W/S, A/D, crouch/prone | Third person: move the view up and down, and sideways (Shift is slow). It starts centred again when third person comes after the free camera |
 | E (use) | Third person: lock the view to what it follows (see below) |
+| Up / down arrow | Third person: nearer / farther, steadily while held |
+| Left / right arrow | Field of view: narrower / wider, picking up speed while held and easing to a stop when let go |
 | 1-9 | Slow-motion ratios (retail) |
-| Q (commo rose) | Demo controls: restart (seeks to 0:00), 0.25x, -10 s, +10 s, and the game's other actions |
+| X | Players through walls |
+| Q (commo rose) | Demo controls: restart (seeks to 0:00), 0.25x, -10 s, +10 s, and the game's other actions; the bar's buttons and the list of players |
 | Map keys | Big map and minimap zoom, for the followed player |
-| Tab | Scoreboard |
+| Tab (hold) | Scoreboard, with the pointer out: a click on a name follows that player (see below) |
+
+## Scoreboard
+
+The game's own, filled from the demo. Team 1 is always at the left in red and team 2 at the right in
+blue, whoever is followed, and each player's kit shows for both teams. It opens on the Squads page the
+first time, at the followed player, whose row is marked.
+
+A click on a name, on any page, follows that player in the view of the moment: in first person it goes
+to his first person, and the free camera goes to third person. A dead player can be chosen too; one who
+has not spawned since he joined leaves the view where it is until he does. The spectator's movement keys
+and Space still work while the scoreboard is open.
+
+## List of players
+
+With Q, at the right of the screen: every player in the order Space goes through them, from the top
+down, in his team's colour. It starts in the order of the players' ids, as the game has it. Those Space
+passes over, dead or not yet in the world, are dimmed, and the followed one is marked.
+
+Drag a name, by the grip before it or anywhere on its row, up or down to change its place. Near the top or the bottom of the list the names scroll
+under it, faster the nearer it is to the edge. A click on a name follows that player. The mouse wheel
+and the bar at its right scroll the list too. The order lasts until another demo opens; a player who
+leaves and comes back, or who is gone while a seek runs, gets his place again, and one who joins after
+a change goes to the end.
 
 ## Progress bar
 
@@ -56,7 +83,7 @@ time stay in the middle. The bar is built for the window the HUD is first drawn 
   flag for it). A seek shows "Loading..." in place of the tickets.
 - **Camera row:** the cinematic camera's smoothing (0 = off, 1 to 3; 1 at start), the roll mode
   (A and D roll the free camera; with the camera lock, whether the view tilts), the cinematic view (hides the HUD, the maps and the 3D tags,
-  and keeps the sights and the bar), and the camera lock.
+  and keeps the sights and the bar), the camera lock, and the flight between players.
 - **Camera lock** (the padlock, or E in third person): the view turns with what it follows, so a
   chosen angle stays on a vehicle's wheel or on a soldier's weapon. On foot it follows his aim; in a
   vehicle, the seat's turret or, for a seat without one, the vehicle. The controls are third person's.
@@ -64,9 +91,24 @@ time stay in the middle. The bar is built for the window the HUD is first drawn 
   when the lock goes on; click it off and the horizon stays level. The view then follows the heading,
   and the aim up and down on foot or at a turret, but not a vehicle's own pitch and roll.
   The framing stays when the view goes to another soldier or to the same seat of another such vehicle. With smoothing the angle trails a little and the point stays exact.
-- **Field of view**, beside the camera lock: a slider from 20 to 140. Click or drag it; the
-  line on it marks the original, 90, and catches the handle. It scales each view's own field of view,
-  so a followed player's scope still zooms. A wide one does not shorten the distance at which players,
+- **Flight between players**, the box after the padlock: how the view gets to the player it changes to,
+  with Space, the scoreboard or the list of players. A click opens the choices:
+  - OFF, a cut, as at the start;
+  - the arc, a jump over what stands between the two, in at most 1.8 s;
+  - the straight arrow, straight there in the same time, above the ground but through buildings;
+  - GTA, in the manner of that game's character switch: up until the view looks straight down on the
+    player, higher in jumps, across the map and down again onto the next one. It takes from 2.4 s for
+    players side by side to 5.2 s across a big map. The farther apart they are the higher it goes, and
+    no higher than the map's view distance and fog leave to see. Another Space on the way goes on from
+    up there.
+
+  A flight into first person shows the world from outside until it arrives. Space from the free camera
+  to the player in view always flies straight.
+- **Field of view**, beside the flight's box: a slider from 5 to 160. Click or drag it; the
+  line on it marks the original, 90, and catches the handle. The left and right arrow keys move it too, with
+  the bar closed as well; let go near 90, it comes to rest on it, and below 45 they move it
+  slower the narrower it gets. Below 20 the mouse turns the free camera slower too. It scales each view's own
+  field of view, so a followed player's scope still zooms. A wide one does not shorten the distance at which players,
   vehicles and the map's objects are drawn.
 - **View tools**, on the camera row under the tickets:
   - fog levels 0 to 3;
@@ -75,8 +117,11 @@ time stay in the middle. The bar is built for the window the HUD is first drawn 
 - **Lanes:**
   - captures;
   - vehicles lost;
-  - the match's deaths;
-  - the followed player's deaths and kills.
+  - the players shot down in the match;
+  - the followed player's deaths: a red line where he was shot down, a red X where he was dead for good
+    (nobody revived him in time, or he was killed outright). An X with no line before it is a
+    suicide or a change of team;
+  - the followed player's kills.
 
   Hovering shows the time and the events under the pointer (up to six lines). A click seeks
   there.
@@ -100,7 +145,7 @@ Seeking uses checkpoints taken every minute, so a jump costs at most a minute of
   parts, drawn over the world in his team's colour. The visible parts stay as they are. A
   soldier the game does not draw, such as one inside a closed vehicle, is not shown.
 
-All three, and Space's focus, act during demo playback only. The viewer publishes nothing
+All three, Space's focus and the flight between players act during demo playback only. The viewer publishes nothing
 outside it, so a live game shows none of the overlay.
 
 ## Console commands
@@ -117,7 +162,10 @@ The `demo.*` commands added by the viewer:
 | `demo.toggleCameraRoll` | Free camera roll mode; with the camera lock, the view's tilt |
 | `demo.toggleCinematicView` | Cinematic view |
 | `demo.toggleCameraLock` | Third-person view locked to the followed player's aim or vehicle |
-| `demo.setFov <20..140>` | Field of view (90 = the original) |
+| `demo.setPlayerFlight <0..3>` | From player to player: a cut, a jump, straight, up over the map |
+| `demo.togglePlayerFlightMenu` | Opens and closes the bar's list of those |
+| `demo.followPlayer <id>` | Follow a player, as a click on the scoreboard does |
+| `demo.setFov <5..160>` | Field of view (90 = the original) |
 | `demo.setFogLevel <0..3>` | Fog level |
 | `demo.toggleSightLine` | Followed player's line of sight |
 | `demo.togglePlayersThroughWalls` | Players through walls |
@@ -130,7 +178,10 @@ A game that shipped the viewer would carry its HUD in the menu archives:
 
 - the bar's script in `Menu_server.zip`, `HUD/HudSetup/Communication/HudElementsDemoProgress.con`;
 - its textures in `Menu_client.zip`, `HUD/Texture/Ingame/DemoProgress/`;
-- the demo controls' and the cinematic view's changes in the game's own HUD scripts.
+- the changes for the demo controls, the scoreboard and the cinematic view in the game's own HUD scripts.
+
+The list of players is the one part no script can make: a HUD node of the engine's own
+(`Menu/DemoPlayerListNode.cpp`).
 
 Changed archives would stop the stock client, which aborts at HUD variables it does not know,
 and servers that check content would refuse them. So the engine adds the same content after the

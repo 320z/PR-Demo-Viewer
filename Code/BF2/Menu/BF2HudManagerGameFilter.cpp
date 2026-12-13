@@ -150,6 +150,17 @@ bool BF2HudManager::filterGameInput(io::GameInput& input)
         }
         goto commonTail;
     }
+    if (pressed(55)) {
+        // [CHOSEN, not recovered] A demo shows the scoreboard while the key is held, like a live game,
+        // with the pointer already out (mode 12): a click on a player's row follows him
+        // (HudScoreboard::clickForDemo). The map vote's list belongs to a live server.
+        if (getMode() != 12) {
+            setMode(9, true);
+            setMode(12, false);
+            m_field104->setBool("LevelsListShow", false);
+        }
+        goto commonTail;
+    }
     if (pressed(16)) {
         if (getMode() != 0 && getMode() != 9 && getMode() != 2 && getMode() != 10) {
             cacheMouseInput(false); goto commonTail;
@@ -185,6 +196,8 @@ bool BF2HudManager::filterGameInput(io::GameInput& input)
         // [CHOSEN, not recovered] A demo answers the map keys like a live game: 35 toggles the big
         // map (mode 2), which then stays up instead of being reset to mode 0, and 36 cycles the
         // minimap zoom (the arm below, repeated). The map is drawn for the followed player.
+        // The scoreboard goes with its key; a big map that was up comes back.
+        if (isScoreboardMode()) setMode(getPreviousMode() == 2 ? 2 : 0, true);
         if (pressed(35)) {
             toggleHudMode(this, 2);
         } else if (pressed(36)) {

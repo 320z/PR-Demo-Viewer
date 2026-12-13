@@ -63,8 +63,15 @@ public:
     // [CHOSEN, not recovered] The select button (GIOk, the left mouse button) is down, for the demo
     // bar's slider.
     bool pointerPressed() const { return m_inputStates[0][0] != 0.0f; }
+    // [CHOSEN, not recovered] The mouse wheel's notch in this frame, for the demo viewer's list of
+    // players: 1 away from the user, -1 towards, or 0.
+    int wheelSteps() const { return (inputHeld(io::GIMouseWheelUp) ? 1 : 0) - (inputHeld(io::GIMouseWheelDown) ? 1 : 0); }
 
 private:
+    bool inputHeld(io::GameInputMap mapping) const
+    {
+        return (m_inputs[0].mappingFlags & (1ULL << mapping)) != 0 && m_inputs[0].inputs[mapping] > 0.5f;
+    }
     // [INFERRED] nonvirtual helper names, read complete at 0x7AD450/0x7AD6D0.
     void prepareRenderView();
     void prepareViewMatrix();
