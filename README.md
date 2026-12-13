@@ -19,7 +19,8 @@ Reality installation: the program reads the maps and models from there and never
 ## Install
 
 1. Download `PR-Demo-Viewer-Setup.exe` (installer, no administrator needed) or `PR-Demo-Viewer.zip`
-   (extract it anywhere) from the releases page.
+   (extract it anywhere) from the
+   [releases page](https://github.com/samussd/PR-Demo-Viewer/releases/latest).
 2. Open PR Demo Viewer, pick a demo and click **Watch**.
 
 The program is not signed, so Windows may say it protected your PC: **More info > Run anyway**.
