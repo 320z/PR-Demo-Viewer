@@ -363,14 +363,26 @@ private:
     bool m_demoCamRollMode;
     // DemoCamLock: the third-person view turns with what it follows (its button is marked).
     bool m_demoCamLock;
+    // DemoLockPart%iName, the names of the parts the lock can hold to for the followed player as he is now
+    // (demoBar::lockPartNames); DemoLockPart%iSel, the part i is the chosen one; DemoLockPart%iGone, his
+    // vehicle has none; DemoLockPartString and DemoLockPartGone, the chosen one's; DemoLockPartMenuShow.
+    enum { demoLockParts = demoBar::lockPartCount };
+    const char* m_demoLockPartName[demoLockParts];       // the table's own, never freed
+    const char* m_demoLockPartString;
+    bool m_demoLockPartSel[demoLockParts];
+    bool m_demoLockPartGone[demoLockParts];
+    bool m_demoLockPartNowGone;
+    bool m_demoLockPartMenuShow;
     // DemoFlight%iSel, the flight i between players (demoBar::Flight) is the chosen one;
-    // DemoFlightMenuShow: their list is open. A press beside it closes it, and so does the bar.
+    // DemoFlightMenuShow: their list is open. A press beside a list closes it, and so does the bar.
     enum { demoFlights = demoBar::flightCount };
     bool m_demoFlightSel[demoFlights];
     bool m_demoFlightMenuShow;
-    bool m_demoFlightMenuPressed;
-    void updateDemoFlightMenu(bool controlsOpen);
+    bool m_demoMenuPressed;
+    void updateDemoMenus(bool controlsOpen);
 public:
+    void toggleDemoLockPartMenu() { m_demoLockPartMenuShow = !m_demoLockPartMenuShow; }
+    void closeDemoLockPartMenu() { m_demoLockPartMenuShow = false; }
     void toggleDemoFlightMenu() { m_demoFlightMenuShow = !m_demoFlightMenuShow; }
     void closeDemoFlightMenu() { m_demoFlightMenuShow = false; }
 private:

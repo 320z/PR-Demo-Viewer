@@ -232,6 +232,18 @@ public:
     // The view tilts with those axes, or, with the roll button off, keeps a level horizon: it then
     // follows the heading, and the elevation of a soldier's or a turret's aim (m_lockAim), and never
     // rolls. turnLockTilt goes between the two with the view in place.
+    // Which part of the player it is comes from lockedOn, with the part's axes and origin: a soldier's
+    // head, torso and weapon keep his aim's axes, and their own sway while he walks is taken out.
+    struct LockedOn
+    {
+        world::IObject* source;                       // the object the axes come from
+        Mat4 frame;
+        bool onFoot;
+        bool aims;                                    // the axes are an aim's, not a vehicle's
+        int  part;                                    // demoBar::LockPart, after what the vehicle has
+    };
+    void lockedOn(world::IPlayer* player, world::IObject* root, LockedOn& on);
+    void refreshLockParts(double now);
     bool updateLockedMatrix(world::IPlayer* player, world::IObject* root);
     void leaveCameraLock(world::IPlayer* player, world::IObject* root);
     void turnLockTilt();
@@ -239,6 +251,10 @@ public:
     bool easeFollowOrbit();
     bool  m_lockApplied;                              // m_yaw and m_pitch count from the lock's axes
     bool  m_lockOnFoot;
+    int   m_lockPart;                                 // demoBar::LockPart
+    int   m_bodyPart;                                 // the soldier's part m_bodyPoint is of, 0 for none
+    int   m_bodyPlayerId;
+    Vec3  m_bodyPoint;                                // from his origin in his axes, eased
     int   m_lockPlayerId;
     const world::IObjectTemplate* m_lockTemplate;     // the root's; only compared
     WeakPtr<world::IObject> m_lockSource;             // the object the axes come from
@@ -295,6 +311,15 @@ float demoFieldOfView();
 void setDemoFieldOfView(float degrees);
 float demoFieldOfViewScale();
 void setDemoCameraLock(bool on);
+// [CHOSEN, not recovered] The part of the followed player the lock holds the view to (demoBar::LockPart):
+// one choice for a player on foot (Auto, his aim from his eyes; head; torso; weapon) and one for a player
+// in a vehicle (Auto, his seat's turning weapon or else the vehicle; vehicle; turret; muzzle). Choosing a
+// part turns the lock on and takes the view to it. Where the vehicle has no such part the lock does as Auto
+// does. demo.setLockPart and the progress bar's box set the choice for how the player is now.
+bool demoLockOnFoot();
+int  demoLockPart();
+bool demoLockPartHere(int part);               // the followed player has it
+void setDemoLockPart(int part);
 // [CHOSEN, not recovered] A soldier's eyes: his own camera, turned by his look angles now
 // (Soldier::updateCameraTransformation, which the game runs only for the player whose view is shown)
 // and carried by him. False when the object is no soldier or has no camera.

@@ -258,6 +258,20 @@ void demoToggleCinematicView() { setDemoCinematicView(!demoCinematicView()); }
 void demoToggleCameraRoll() { setDemoCameraRollMode(!demoCameraRollMode()); }
 // demo.toggleCameraLock: the third-person view turns with the followed player's aim or vehicle.
 void demoToggleCameraLock() { setDemoCameraLock(!demoCameraLock()); }
+// demo.setLockPart <0..3>: what of the followed player the lock holds to, Auto (0) or, in a vehicle, the
+// vehicle, its turret or its gun's muzzle, and on foot his head, his torso or his weapon;
+// demo.toggleLockPartMenu: the bar's list of them.
+void demoSetLockPart(int part)
+{
+    setDemoLockPart(part);
+    if (g_hudInformationLayer)
+        static_cast<HudInformationLayer*>(g_hudInformationLayer)->closeDemoLockPartMenu();
+}
+void demoToggleLockPartMenu()
+{
+    if (g_hudInformationLayer)
+        static_cast<HudInformationLayer*>(g_hudInformationLayer)->toggleDemoLockPartMenu();
+}
 // demo.setPlayerFlight <0..3>: the view cuts to the player it changes to (0), jumps over to him (1), goes
 // straight there (2), or up over the map and down again (3); demo.togglePlayerFlightMenu: the bar's list
 // of them; demo.followPlayer <id>: what a click on the scoreboard does.
@@ -308,6 +322,10 @@ BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCinematicView, demoToggleCinematicView,
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCameraRoll, demoToggleCameraRoll, queryGameClient() != 0,
                                    kGameConsoleTag)
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleCameraLock, demoToggleCameraLock, queryGameClient() != 0,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setLockPart, demoSetLockPart, queryGameClient() != 0, int,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleLockPartMenu, demoToggleLockPartMenu, queryGameClient() != 0,
                                    kGameConsoleTag)
 BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setPlayerFlight, demoSetPlayerFlight, queryGameClient() != 0, int,
                                    kGameConsoleTag)

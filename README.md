@@ -8,8 +8,8 @@ Windows, without opening the game itself.
 - The game's scoreboard, with both teams' squads, scores and kits: click a name to follow that player.
 - The list of players in the order the camera goes through them: drag a name to change it.
 - 0.25x to 8x speed, pause, -10 s / +10 s.
-- Free, third-person and first-person cameras. The third-person one can lock to a vehicle or to a
-  soldier's aim, so it stays on a wheel or on a weapon as they turn.
+- Free, third-person and first-person cameras. The third-person one can lock to a vehicle, its turret or its
+  muzzle, or to a soldier's head, torso or weapon, and turn with them.
 - From one player to the next with a cut, a jump, straight there, or up over the map as in GTA.
 - Field of view slider, fog levels, the followed player's line of sight, and players shown through walls.
 - English, Portuguese, Spanish and Russian.

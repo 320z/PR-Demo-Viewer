@@ -1292,6 +1292,18 @@ bool Soldier::demoBodyPosition(Vec3& out) const
     return true;
 }
 
+bool Soldier::demoPartTransform(int part, Mat4& out) const
+{
+    // The bones of getSkeletonRayTestPoint, and the one the active item hangs off
+    // (applyAnimationsOnSkeleton): head, spine2, mesh1.
+    const int bones[3] = { 47, 11, 64 };
+    if (part < 1 || part > 3 || !m_collisionSkeleton || !m_collisionSkeleton->m_transforms
+        || bones[part - 1] >= static_cast<int>(m_collisionSkeleton->m_boneCount))
+        return false;
+    out = m_collisionSkeleton->m_transforms[bones[part - 1]];
+    return true;
+}
+
 void Soldier::demoRestartDeath(const Vec3* position)
 {
     if (m_ragDoll)

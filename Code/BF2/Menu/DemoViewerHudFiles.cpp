@@ -609,6 +609,7 @@ std::string demoProgressScript()
                                                       "bar_flight_straight.dds", "bar_flight_gta.dds" };
     const std::string none;
     const std::string light1 = std::string(lightColor) + " 1";
+    const char* const goneShade = "0.10 0.11 0.12 0.70";         // over what the followed one does not have
     ScriptWriter s;
 
     s.line("rem OpenBF2's demo progress bar. OpenBF2 makes this script itself (Code/BF2/Menu/");
@@ -715,7 +716,7 @@ std::string demoProgressScript()
         s.text("DemoProgressControls", format("DemoBarSpeedLabel%d", i), label, Centre, speedLabels[i]);
     }
     s.line("rem The cinematic camera's smoothing (0 = off), the roll mode, the cinematic view, the lock,");
-    s.line("rem then the box of the flight between players.");
+    s.line("rem then the boxes of the part it holds to and of the flight between players.");
     s.picture("DemoProgressControls", "DemoBarCameraIcon", bar.cameraIcon, "bar_camera.dds");
     for (int i = 0; i < smoothLevels; ++i) {
         const Rect smooth = { bar.smoothX0 + i * (smoothW + smoothGap), row2Y, smoothW, buttonH };
@@ -742,6 +743,15 @@ std::string demoProgressScript()
              "demo.toggleCameraLock");
     s.picture("DemoProgressControls", "DemoBarLockSel", bar.lockButton, "bar_selected24.dds", none, "DemoCamLock");
     s.picture("DemoProgressControls", "DemoBarLockIcon", lockIconRect, "bar_lock.dds");
+    const Rect lockPartText = { bar.lockPartSelect.x + 6, text2Y, bar.lockPartSelect.w - 18, 14 };
+    const Rect lockPartArrow = { bar.lockPartSelect.x + bar.lockPartSelect.w - 12, row2Y + 5, 8, 8 };
+    const Rect lockPartShade = { bar.lockPartSelect.x + 3, row2Y + 3, bar.lockPartSelect.w - 16, buttonH - 6 };
+    s.button("DemoProgressControls", "DemoBarLockPart", bar.lockPartSelect, "bar_button64.dds",
+             "bar_button64_hover.dds", "demo.toggleLockPartMenu");
+    s.text("DemoProgressControls", "DemoBarLockPartText", lockPartText, Left, none, "DemoLockPartString");
+    s.picture("DemoProgressControls", "DemoBarLockPartShade", lockPartShade, "bar_solid.dds", goneShade,
+              "DemoLockPartGone");
+    s.picture("DemoProgressControls", "DemoBarLockPartArrow", lockPartArrow, "bar_select.dds");
     const Rect flightIconRect = { bar.flightSelect.x + 5, row2Y + 4, 14, 10 };
     const Rect flightArrowRect = { bar.flightSelect.x + 24, row2Y + 5, 8, 8 };
     s.button("DemoProgressControls", "DemoBarFlight", bar.flightSelect, "bar_button36.dds",
@@ -786,7 +796,22 @@ std::string demoProgressScript()
     s.button("DemoProgressControls", "DemoBarSeek", bar.clickArea, none, none, "demo.seekDemoToPointer");
     s.line("");
 
-    s.line("rem The list that box opens, over the bar.");
+    s.line("rem The lists those boxes open, over the bar; a part the followed one does not have is dimmed.");
+    s.split("DemoLockPartMenu", "DemoLockPartMenuShow");
+    for (int i = 0; i < lockPartCount; ++i) {
+        const Rect part = { bar.lockPartMenu.x, bar.lockPartMenu.y + i * buttonH, bar.lockPartMenu.w, buttonH };
+        const Rect label = { part.x + 6, part.y + 2 - textRaise, part.w - 12, 14 };
+        const Rect shade = { part.x + 3, part.y + 3, part.w - 6, buttonH - 6 };
+        s.picture("DemoLockPartMenu", format("DemoBarLockPartBack%d", i), part, "bar_solid.dds", "0.10 0.11 0.12 1");
+        s.button("DemoLockPartMenu", format("DemoBarLockPart%d", i), part, "bar_button64.dds",
+                 "bar_button64_hover.dds", format("demo.setLockPart %d", i));
+        s.picture("DemoLockPartMenu", format("DemoBarLockPartSel%d", i), part, "bar_selected64.dds", none,
+                  format("DemoLockPart%dSel", i));
+        s.text("DemoLockPartMenu", format("DemoBarLockPartName%d", i), label, Left, none,
+               format("DemoLockPart%dName", i));
+        s.picture("DemoLockPartMenu", format("DemoBarLockPartShade%d", i), shade, "bar_solid.dds", goneShade,
+                  format("DemoLockPart%dGone", i));
+    }
     s.split("DemoFlightMenu", "DemoFlightMenuShow");
     for (int i = 0; i < flightCount; ++i) {
         const Rect flight = { bar.flightMenu.x, bar.flightMenu.y + i * buttonH, bar.flightMenu.w, buttonH };
@@ -863,6 +888,9 @@ std::vector<DemoViewerHudFile> demoViewerHudFiles()
         { "bar_button34_hover.dds", buttonImage(backButton.w, buttonH, true) },
         { "bar_button36.dds", buttonImage(speedW, buttonH, false) },
         { "bar_button36_hover.dds", buttonImage(speedW, buttonH, true) },
+        { "bar_button64.dds", buttonImage(lockPartSelect.w, buttonH, false) },
+        { "bar_button64_hover.dds", buttonImage(lockPartSelect.w, buttonH, true) },
+        { "bar_selected64.dds", selectedImage(lockPartSelect.w, buttonH) },
         { "bar_selected18.dds", selectedImage(smoothW, buttonH) },
         { "bar_selected24.dds", selectedImage(cinemaButton.w, buttonH) },
         { "bar_selected36.dds", selectedImage(speedW, buttonH) },

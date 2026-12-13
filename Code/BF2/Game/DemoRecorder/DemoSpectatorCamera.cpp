@@ -86,6 +86,14 @@ const float demoSmoothMove[demoSmoothLevels] = { 0.0f, 0.18f, 0.45f, 1.00f };
 bool s_cameraRollMode = false;
 bool s_cameraLock = false;
 bool s_lockTilt = true;                        // the locked view tilts with what it follows
+// What the lock holds to (demoBar::LockPart), in a vehicle and on foot; how the followed player is now,
+// and which of the parts he has.
+int    s_lockPart[2] = { demoBar::LockPart_Auto, demoBar::LockPart_Auto };
+bool   s_lockOnFoot = true;
+bool   s_lockPartHere[demoBar::lockPartCount] = { true, true, true, true };
+double s_lockPartsClock = -1.0;
+const double lockPartsEvery = 0.1;             // seconds between two looks at what he has
+const float bodyPartEase = 0.20f;              // seconds: a soldier's head or torso without its sway
 bool s_freeFlying = true;                      // the view is the free camera
 int s_playerFlight = demoBar::Flight_Off;      // how the view gets to the player it changes to
 // The arrow keys (holdDemoViewKeys): which are held, and how fast the two values move now, in degrees
@@ -419,6 +427,162 @@ void lockAngles(const Mat4& axes, const float direction[3], float aim, float& ya
     pitch = clampFloat(pitch - aimLift(yaw, aim), -89.0f, 89.0f);
 }
 
+// [CHOSEN, not recovered] The parts of a vehicle a locked view can hold to. A gun's muzzle is where it
+// carries its flash, an effect the game's content names e_muzz_*, on the gun or on a part of it. Its turret
+// is the outermost turning mount between the gun and the seat it belongs to.
+inline bool isOfClass(const world::IObject* object, unsigned int classId)
+{
+    return object && object->getTemplate() && object->getTemplate()->getClassID() == classId;
+}
+
+world::IObject* muzzleOf(world::IObject* part, int depth = 0)
+{
+    for (world::IObject* child = part->getChild(); child; child = child->getSibling())
+    {
+        if (!child->getTemplate())
+            continue;
+        const std::string& name = child->getTemplate()->getName();
+        if (name.size() > 6 && (name[0] == 'e' || name[0] == 'E') && name[1] == '_'
+            && (name[2] == 'm' || name[2] == 'M') && (name[3] == 'u' || name[3] == 'U')
+            && (name[4] == 'z' || name[4] == 'Z') && (name[5] == 'z' || name[5] == 'Z'))
+            return child;
+        if (depth < 3 && !isOfClass(child, world::CID_GenericFireArmTemplate))
+            if (world::IObject* const found = muzzleOf(child, depth + 1))
+                return found;
+    }
+    return 0;
+}
+
+world::IObject* turretOf(world::IObject* gun)
+{
+    world::IObject* turret = 0;
+    for (world::IObject* mount = gun->getParent();
+         mount && !mount->queryInterface(world::IID_IPlayerControlObject); mount = mount->getParent())
+        if (isOfClass(mount, world::CID_RotationalBundleTemplate))
+            turret = mount;
+    return turret;
+}
+
+// A launcher has no flash; what it fires tells it from the cameras that are weapons too.
+bool launches(world::IObject* gun)
+{
+    world::GenericFireArm* const weapon = static_cast<world::GenericFireArm*>(gun);
+    return weapon->getProjectileTemplate() && weapon->getVelocity() > 0.0f;
+}
+
+// The guns of a seat, or of a whole vehicle: the first with a muzzle of each turret, with how many more
+// the turret has, the first that is on none, and the first launcher on a turret.
+struct GunSearch
+{
+    enum { maxTurrets = 16 };
+    world::IObject* turrets[maxTurrets];
+    world::IObject* guns[maxTurrets];
+    int  gunCounts[maxTurrets];
+    int  turretCount;
+    world::IObject* fixedGun;
+    world::IObject* launcher;
+
+    GunSearch() : turretCount(0), fixedGun(0), launcher(0) {}
+
+    void search(world::IObject* part, bool seatOnly, int depth = 0)
+    {
+        for (world::IObject* child = part->getChild(); child && depth < 24; child = child->getSibling())
+        {
+            if (isOfClass(child, world::CID_SoldierTemplate))      // who sits there, with his own guns
+                continue;
+            if (isOfClass(child, world::CID_GenericFireArmTemplate))
+                add(child);
+            else if (!seatOnly || !child->queryInterface(world::IID_IPlayerControlObject))
+                search(child, seatOnly, depth + 1);
+        }
+    }
+
+    void add(world::IObject* gun)
+    {
+        world::IObject* const turret = turretOf(gun);
+        if (!muzzleOf(gun))
+        {
+            if (turret && !launcher && launches(gun))
+                launcher = gun;
+            return;
+        }
+        if (!turret)
+        {
+            if (!fixedGun)
+                fixedGun = gun;
+            return;
+        }
+        for (int i = 0; i < turretCount; ++i)
+            if (turrets[i] == turret)
+            {
+                ++gunCounts[i];
+                return;
+            }
+        if (turretCount < maxTurrets)
+        {
+            turrets[turretCount]   = turret;
+            guns[turretCount]      = gun;
+            gunCounts[turretCount] = 1;
+            ++turretCount;
+        }
+    }
+
+    // The main gun: of the turret with the most guns, as a tank's has its coaxial one too and the mount
+    // of its hull's has one, and among equals of the first, where the content puts the main turret.
+    world::IObject* mainGun(bool onTurret) const
+    {
+        int best = -1;
+        for (int i = 0; i < turretCount; ++i)
+            if (best < 0 || gunCounts[i] > gunCounts[best])
+                best = i;
+        return best >= 0 ? guns[best] : (onTurret ? 0 : fixedGun);
+    }
+};
+
+// The gun whose turret or muzzle the view holds to: the one the seat has in use, else the seat's main one,
+// else the vehicle's, so that a driver's view can hold to the gunner's turret.
+world::IObject* gunToFollow(world::IObject* seat, world::IObject* root, world::IObject* inUse, bool forTurret)
+{
+    const bool gunInUse = isOfClass(inUse, world::CID_GenericFireArmTemplate);
+    const bool onTurret = gunInUse && turretOf(inUse);
+    const bool launcherInUse = onTurret && launches(inUse);
+    if (gunInUse && (forTurret ? onTurret && (launcherInUse || muzzleOf(inUse)) : muzzleOf(inUse) != 0))
+        return inUse;
+    GunSearch ofSeat;
+    ofSeat.search(seat, true);
+    if (world::IObject* const gun = ofSeat.mainGun(forTurret))
+        return gun;
+    GunSearch ofVehicle;
+    ofVehicle.search(root, false);
+    if (world::IObject* const gun = ofVehicle.mainGun(forTurret))
+        return gun;
+    return launcherInUse ? inUse : (ofSeat.launcher ? ofSeat.launcher : ofVehicle.launcher);
+}
+
+// The axes and the origin of what a locked view holds to in a vehicle: the object's own, or with its gun's
+// axes the muzzle's origin.
+Mat4 partFrame(world::IObject* source, int part)
+{
+    Mat4 frame = source->getAbsoluteTransformation();
+    squareAxes(frame);
+    if (part == demoBar::LockPart_Muzzle)
+        if (world::IObject* const muzzle = muzzleOf(source))
+        {
+            const Vec3& position = muzzle->getAbsolutePosition();
+            frame.m[12] = position.x;
+            frame.m[13] = position.y;
+            frame.m[14] = position.z;
+        }
+    return frame;
+}
+
+world::IObject* weaponInUse(world::IObject* seat)
+{
+    world::IPlayerControlObject* const control =
+        static_cast<world::IPlayerControlObject*>(seat->queryInterface(world::IID_IPlayerControlObject));
+    return control ? control->getActiveWeapon(0) : 0;
+}
+
 // What a locked view turns with (see the header), with its axes and its origin: a soldier's look
 // from his eyes; in a vehicle the seat's weapon when a turning mount carries it, so a gunner's view
 // turns with his turret; else the vehicle.
@@ -433,9 +597,7 @@ world::IObject* lockSourceOf(world::IPlayer* player, world::IObject* root, Mat4&
     }
     frame = root->getAbsoluteTransformation();
     squareAxes(frame);
-    world::IPlayerControlObject* const control =
-        static_cast<world::IPlayerControlObject*>(seat->queryInterface(world::IID_IPlayerControlObject));
-    world::IObject* const weapon = control ? control->getActiveWeapon(0) : 0;
+    world::IObject* const weapon = weaponInUse(seat);
     for (world::IObject* mount = weapon ? weapon->getParent() : 0; mount && mount != root; mount = mount->getParent())
     {
         if (!mount->getTemplate() || mount->getTemplate()->getClassID() != world::CID_RotationalBundleTemplate)
@@ -498,6 +660,30 @@ void setDemoCameraLock(bool on)
     if (on && !s_cameraLock)
         s_lockTilt = true;
     s_cameraLock = on;
+}
+
+bool demoLockOnFoot()
+{
+    return s_lockOnFoot;
+}
+
+int demoLockPart()
+{
+    return s_lockPart[s_lockOnFoot];
+}
+
+bool demoLockPartHere(int part)
+{
+    return part >= 0 && part < demoBar::lockPartCount && s_lockPartHere[part];
+}
+
+void setDemoLockPart(int part)
+{
+    if (!demoLockPartHere(part))
+        return;
+    s_lockPart[s_lockOnFoot] = part;
+    if (part != demoBar::LockPart_Auto)
+        setDemoCameraLock(true);
 }
 
 int demoPlayerFlight()
@@ -644,6 +830,10 @@ DemoSpectatorCamera::DemoSpectatorCamera(DemoRecorder* recorder)
     m_smoothShiftZ     = 0.0f;
     m_lockApplied      = false;                 // [CHOSEN, not recovered] the camera lock
     m_lockOnFoot       = false;
+    m_lockPart         = demoBar::LockPart_Auto;
+    m_bodyPart         = 0;
+    m_bodyPlayerId     = -1;
+    m_bodyPoint.x = m_bodyPoint.y = m_bodyPoint.z = 0.0f;
     m_lockPlayerId     = -1;
     m_lockTemplate     = 0;
     m_lockSourceTemplate = 0;
@@ -1149,6 +1339,7 @@ void DemoSpectatorCamera::getPlaybackMatrixAndFOV(Mat4* out, float* fov, float i
         // whole: the player's own model and the view from his eyes in the same frame.
         if (m_focusActive && now - m_focusStart >= m_focusSeconds)
             m_focusActive = false;
+        refreshLockParts(now);                                // [CHOSEN, not recovered]
         syncFirstPersonView();                                // [CHOSEN, not recovered]
         m_smoothStep = m_smoothClock >= 0.0 && now > m_smoothClock
                      ? static_cast<float>(now - m_smoothClock) : 0.0f;
@@ -1556,6 +1747,80 @@ void DemoSpectatorCamera::turnLockTilt()
     m_smoothOrbitValid = false;
 }
 
+// [CHOSEN, not recovered] What the locked view holds to (see the header). A part the followed one does not
+// have gives way to Auto's.
+void DemoSpectatorCamera::lockedOn(world::IPlayer* player, world::IObject* root, LockedOn& on)
+{
+    on.part   = demoBar::LockPart_Auto;
+    on.source = lockSourceOf(player, root, on.frame, on.onFoot);
+    on.aims   = on.onFoot || on.source != root;
+    const int wanted = s_lockPart[on.onFoot];
+    if (wanted == demoBar::LockPart_Auto)
+        return;
+    if (on.onFoot)
+    {
+        Mat4 pose;                                    // the one last drawn, in the soldier's axes
+        if (!on.source->getTemplate() || on.source->getTemplate()->getClassID() != world::CID_SoldierTemplate
+            || !static_cast<world::Soldier*>(on.source)->demoPartTransform(wanted, pose))
+            return;
+        const bool same = m_bodyPart == wanted && m_bodyPlayerId == m_currentPlayerId;
+        const Mat4& body = on.source->getAbsoluteTransformation();
+        m_bodyPart     = wanted;
+        m_bodyPlayerId = m_currentPlayerId;
+        if (wanted == demoBar::LockPart_Weapon)
+        {
+            // The weapon itself, place and axes, with all his animations do to it.
+            on.frame.mult(pose, body);
+            squareAxes(on.frame);
+            on.part = wanted;
+            return;
+        }
+        // The head and the torso keep the aim's axes, and their place is eased in the soldier's own: he
+        // moves and turns as he is, and his steps do not shake the view.
+        const float ease = same ? smoothFraction(bodyPartEase, m_smoothStep) : 1.0f;
+        m_bodyPoint.x += (pose.m[12] - m_bodyPoint.x) * ease;
+        m_bodyPoint.y += (pose.m[13] - m_bodyPoint.y) * ease;
+        m_bodyPoint.z += (pose.m[14] - m_bodyPoint.z) * ease;
+        for (int i = 0; i < 3; ++i)
+            on.frame.m[12 + i] = body.m[i] * m_bodyPoint.x + body.m[4 + i] * m_bodyPoint.y
+                               + body.m[8 + i] * m_bodyPoint.z + body.m[12 + i];
+        on.part = wanted;
+        return;
+    }
+    world::IObject* source = root;
+    if (wanted != demoBar::LockPart_Vehicle)
+    {
+        world::IObject* const seat = player->getVehicle();
+        const bool turret = wanted == demoBar::LockPart_Turret;
+        world::IObject* const gun = gunToFollow(seat, root, weaponInUse(seat), turret);
+        if (!gun)
+            return;
+        source = turret ? turretOf(gun) : gun;
+    }
+    on.part   = wanted;
+    on.source = source;
+    on.aims   = wanted == demoBar::LockPart_Muzzle;
+    on.frame  = partFrame(source, wanted);
+}
+
+// [CHOSEN, not recovered] For the progress bar's box: how the followed player is now and which parts he
+// has. A dead player, or none, leaves them as they were.
+void DemoSpectatorCamera::refreshLockParts(double now)
+{
+    if (s_lockPartsClock >= 0.0 && now >= s_lockPartsClock && now - s_lockPartsClock < lockPartsEvery)
+        return;
+    s_lockPartsClock = now;
+    world::IPlayer* const player = getCurrentPlayer();
+    world::IObject* const seat = player && player->getIsAlive() ? player->getVehicle() : 0;
+    if (!seat || seat == player->getFreeCamera())
+        return;
+    s_lockOnFoot = seat == player->getDefaultVehicle();
+    world::IObject* const root = world::getRootParent(seat);
+    world::IObject* const weapon = s_lockOnFoot ? 0 : weaponInUse(seat);
+    s_lockPartHere[demoBar::LockPart_Turret] = s_lockOnFoot || gunToFollow(seat, root, weapon, true);
+    s_lockPartHere[demoBar::LockPart_Muzzle] = s_lockOnFoot || gunToFollow(seat, root, weapon, false);
+}
+
 // [CHOSEN, not recovered] The third-person view locked to what it follows (see the header). A dead
 // player's view stays where it was until he is back.
 bool DemoSpectatorCamera::updateLockedMatrix(world::IPlayer* player, world::IObject* root)
@@ -1565,24 +1830,31 @@ bool DemoSpectatorCamera::updateLockedMatrix(world::IPlayer* player, world::IObj
     const bool same = m_lockApplied && m_lockPlayerId == m_currentPlayerId;
     if (player->getIsAlive())
     {
-        Mat4 frame;
-        bool onFoot = false;
-        world::IObject* const source = lockSourceOf(player, root, frame, onFoot);
-        const bool aims = onFoot || source != root;
+        LockedOn on;
+        lockedOn(player, root, on);
+        Mat4& frame = on.frame;
+        const bool onFoot = on.onFoot;
+        world::IObject* const source = on.source;
+        const bool aims = on.aims;
         m_lockSourceFrame = frame;
         m_lockTilt = s_lockTilt;
         const float aim = m_lockTilt ? 0.0f : levelAxes(frame, aims);
-        if (!same || m_lockTemplate != root->getTemplate() || m_lockOnFoot != onFoot)
+        const bool sameThing = same && m_lockTemplate == root->getTemplate() && m_lockOnFoot == onFoot;
+        if (!sameThing || m_lockPart != on.part)
         {
-            // The lock goes on, or on another player or vehicle. Going on, it leaves the view where it
-            // is; after that the view keeps its angles to what it follows, and its point too between
-            // soldiers and between the same seats of the same vehicle type.
-            const bool sameKind = m_lockApplied && m_lockOnFoot == onFoot
+            // The lock goes on, or on another player, vehicle or part. Going on, or to another part, it
+            // leaves the view's direction as it is, and Auto its place too; after that the view keeps its
+            // angles to what it follows, and its point too between soldiers and between the same seats of
+            // the same vehicle type. A part that was chosen is the point itself, until W/A/S/D move it.
+            const bool sameKind = m_lockApplied && m_lockOnFoot == onFoot && m_lockPart == on.part
                 && (onFoot || (m_lockTemplate == root->getTemplate() && m_lockSourceTemplate == source->getTemplate()));
-            if (!m_lockApplied)
+            if (!m_lockApplied || sameThing)
             {
                 float direction[3];
-                orbitDirection(m_yaw, m_pitch, direction);
+                if (m_lockApplied)
+                    lockDirection(m_lockFrame, m_yaw, m_pitch, m_lockAim, direction);
+                else
+                    orbitDirection(m_yaw, m_pitch, direction);
                 lockAngles(frame, direction, aim, m_yaw, m_pitch);
                 if (m_smoothOrbitValid && !m_focusActive)
                     startShortFlight();               // the view takes the tilt of what it follows
@@ -1594,10 +1866,13 @@ bool DemoSpectatorCamera::updateLockedMatrix(world::IPlayer* player, world::IObj
                                           position.y + m_followHeight - frame.m[13],
                                           position.z + m_followShiftZ - frame.m[14] };
                 toAxes(frame, centre, m_lockPoint);
+                if (on.part != demoBar::LockPart_Auto)
+                    m_lockPoint[0] = m_lockPoint[1] = m_lockPoint[2] = 0.0f;
                 m_lockAdjust = Mat4::getIdentity();
             }
             m_lockApplied      = true;
             m_lockOnFoot       = onFoot;
+            m_lockPart         = on.part;
             m_lockPlayerId     = m_currentPlayerId;
             m_lockTemplate     = root->getTemplate();
             m_smoothOrbitValid = false;
@@ -1605,8 +1880,7 @@ bool DemoSpectatorCamera::updateLockedMatrix(world::IPlayer* player, world::IObj
         else if (!onFoot && m_lockSource.get() && m_lockSource.get() != source)
         {
             // The same seat took another weapon: the same axes and point, held from the new one.
-            Mat4 was = m_lockSource.get()->getAbsoluteTransformation();
-            squareAxes(was);
+            Mat4 was = partFrame(m_lockSource.get(), on.part);
             if (!m_lockTilt)
             {
                 levelAxes(was, false);

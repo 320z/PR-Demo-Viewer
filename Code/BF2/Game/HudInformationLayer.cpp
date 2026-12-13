@@ -1115,7 +1115,7 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
         m_demoCamSmoothSel[i] = client && demoCameraSmoothing() == i;
     m_demoCamRollMode = client && demoCameraRollMode();
     m_demoCamLock = client && demoCameraLock();
-    updateDemoFlightMenu(client && m_state.DemoRecInterfaceShow);
+    updateDemoMenus(client && m_state.DemoRecInterfaceShow);
     if (client)
         updateDemoKeys(client);
     updateDemoFov(client && m_state.DemoRecInterfaceShow);
@@ -1356,22 +1356,33 @@ void HudInformationLayer::updateDemoTimeline(IGameClient* client, int total)
     }
 }
 
-// [CHOSEN, not recovered] The box of the flight between players: its icon, and its list, which a press
-// anywhere else closes. The presses on the box and on the list are the HUD buttons' own.
-void HudInformationLayer::updateDemoFlightMenu(bool controlsOpen)
+// [CHOSEN, not recovered] The boxes of the lock's part and of the flight between players: what each shows,
+// and its list, which a press anywhere else closes. The presses on a box and on its list are the HUD
+// buttons' own.
+void HudInformationLayer::updateDemoMenus(bool controlsOpen)
 {
     float x = 0.0f;
     float y = 0.0f;
     const bool pressed = controlsOpen && demoPointerPosition(&x, &y) && hudManager->getSystem()->pointerPressed();
     if (!controlsOpen) {
-        m_demoFlightMenuShow = false;
-    } else if (pressed && !m_demoFlightMenuPressed) {
+        m_demoFlightMenuShow = m_demoLockPartMenuShow = false;
+    } else if (pressed && !m_demoMenuPressed) {
         const demoBar::Layout bar = demoBar::layoutFor(demoBar::builtExtra());
-        const demoBar::Rect& box = bar.flightSelect;       // the list is as wide, and over it
-        if (x < box.x || x >= box.x + box.w || y < bar.flightMenu.y || y >= box.y + box.h)
-            m_demoFlightMenuShow = false;
+        const demoBar::Rect* const boxes[2] = { &bar.flightSelect, &bar.lockPartSelect };
+        const int tops[2] = { bar.flightMenu.y, bar.lockPartMenu.y };      // a list is as wide as its box
+        bool* const shown[2] = { &m_demoFlightMenuShow, &m_demoLockPartMenuShow };
+        for (int i = 0; i < 2; ++i)
+            if (x < boxes[i]->x || x >= boxes[i]->x + boxes[i]->w || y < tops[i] || y >= boxes[i]->y + boxes[i]->h)
+                *shown[i] = false;
     }
-    m_demoFlightMenuPressed = pressed;
+    m_demoMenuPressed = pressed;
+    for (int i = 0; i < demoLockParts; ++i) {
+        m_demoLockPartName[i] = demoBar::lockPartNames[demoLockOnFoot()][i];
+        m_demoLockPartSel[i]  = i == demoLockPart();
+        m_demoLockPartGone[i] = !demoLockPartHere(i);
+    }
+    m_demoLockPartString  = m_demoLockPartName[demoLockPart()];
+    m_demoLockPartNowGone = m_demoLockPartGone[demoLockPart()];
     for (int i = 0; i < demoFlights; ++i)
         m_demoFlightSel[i] = i == demoPlayerFlight();
 }
@@ -1706,7 +1717,13 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     m_demoFovHeld = m_demoFovPressed = false;
     for (int i = 0; i < demoFlights; ++i)
         m_demoFlightSel[i] = false;
-    m_demoFlightMenuShow = m_demoFlightMenuPressed = false;
+    m_demoFlightMenuShow = m_demoLockPartMenuShow = m_demoMenuPressed = false;
+    for (int i = 0; i < demoLockParts; ++i) {
+        m_demoLockPartName[i] = demoBar::lockPartNames[0][i];
+        m_demoLockPartSel[i] = m_demoLockPartGone[i] = false;
+    }
+    m_demoLockPartString = m_demoLockPartName[0];
+    m_demoLockPartNowGone = false;
     m_demoPauseKey = m_demoWallsKey = false;
     for (int i = 0; i < demoSmoothButtons; ++i)
         m_demoCamSmoothSel[i] = false;
@@ -1986,6 +2003,14 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     for (int i = 0; i < demoFlights; ++i)
         registerBool(formatString("DemoFlight%iSel", i), &m_demoFlightSel[i]);
     registerBool("DemoFlightMenuShow", &m_demoFlightMenuShow);
+    for (int i = 0; i < demoLockParts; ++i) {
+        registerString(formatString("DemoLockPart%iName", i), &m_demoLockPartName[i]);
+        registerBool(formatString("DemoLockPart%iSel", i), &m_demoLockPartSel[i]);
+        registerBool(formatString("DemoLockPart%iGone", i), &m_demoLockPartGone[i]);
+    }
+    registerString("DemoLockPartString", &m_demoLockPartString);
+    registerBool("DemoLockPartGone", &m_demoLockPartNowGone);
+    registerBool("DemoLockPartMenuShow", &m_demoLockPartMenuShow);
     registerInt("DemoFovX", &m_demoFovX);
     registerString("DemoFovString", &m_demoFovString);
     for (int i = 0; i < demoSmoothButtons; ++i)

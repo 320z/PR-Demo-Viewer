@@ -83,7 +83,7 @@ time stay in the middle. The bar is built for the window the HUD is first drawn 
   flag for it). A seek shows "Loading..." in place of the tickets.
 - **Camera row:** the cinematic camera's smoothing (0 = off, 1 to 3; 1 at start), the roll mode
   (A and D roll the free camera; with the camera lock, whether the view tilts), the cinematic view (hides the HUD, the maps and the 3D tags,
-  and keeps the sights and the bar), the camera lock, and the flight between players.
+  and keeps the sights and the bar), the camera lock and the part it holds to, and the flight between players.
 - **Camera lock** (the padlock, or E in third person): the view turns with what it follows, so a
   chosen angle stays on a vehicle's wheel or on a soldier's weapon. On foot it follows his aim; in a
   vehicle, the seat's turret or, for a seat without one, the vehicle. The controls are third person's.
@@ -91,7 +91,17 @@ time stay in the middle. The bar is built for the window the HUD is first drawn 
   when the lock goes on; click it off and the horizon stays level. The view then follows the heading,
   and the aim up and down on foot or at a turret, but not a vehicle's own pitch and roll.
   The framing stays when the view goes to another soldier or to the same seat of another such vehicle. With smoothing the angle trails a little and the point stays exact.
-- **Flight between players**, the box after the padlock: how the view gets to the player it changes to,
+- **What the lock holds to**, the box after the padlock, with one choice for players in a vehicle and one for
+  players on foot:
+  - in a vehicle: **Auto** (the seat's turret or, for a seat without one, the vehicle), **Vehicle**, **Turret**
+    and **Muzzle**. A driver's or a passenger's view holds to the main gun's turret and muzzle, a gunner's to
+    those of the weapon in use. One the vehicle does not have is dimmed, and the lock does as Auto does;
+  - on foot: **Auto** (the aim, from the soldier's eyes), **Head**, **Torso** and **Weapon**. With the
+    first three the view turns with his aim, and his steps do not shake it. With **Weapon** it holds to the weapon
+    in his hands, place and direction, so it swings with it as he runs, reloads or fires; smoothing softens the turns.
+
+  Choosing a part turns the lock on and takes the view to it; W/S and A/D move on from there.
+- **Flight between players**, the box after that one: how the view gets to the player it changes to,
   with Space, the scoreboard or the list of players. A click opens the choices:
   - OFF, a cut, as at the start;
   - the arc, a jump over what stands between the two, in at most 1.8 s;
@@ -162,6 +172,7 @@ The `demo.*` commands added by the viewer:
 | `demo.toggleCameraRoll` | Free camera roll mode; with the camera lock, the view's tilt |
 | `demo.toggleCinematicView` | Cinematic view |
 | `demo.toggleCameraLock` | Third-person view locked to the followed player's aim or vehicle |
+| `demo.setLockPart <0..3>` | What the lock holds to: 0 Auto; 1 to 3 the vehicle, its turret and its muzzle, or on foot the head, the torso and the weapon |
 | `demo.setPlayerFlight <0..3>` | From player to player: a cut, a jump, straight, up over the map |
 | `demo.togglePlayerFlightMenu` | Opens and closes the bar's list of those |
 | `demo.followPlayer <id>` | Follow a player, as a click on the scoreboard does |

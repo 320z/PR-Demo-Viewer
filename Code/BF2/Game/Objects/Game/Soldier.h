@@ -267,6 +267,10 @@ public:
     // restored hit points armed and starts the death again - optionally from that centre - since
     // an unoccupied or waiting body never gets the update that would.
     bool demoBodyPosition(Vec3& out) const;
+    // [CHOSEN, not recovered] Where the third-person pose last drawn has the head (1), the torso (2) or
+    // the weapon held (3), from the soldier's origin in his axes. The demo camera's lock holds to them.
+    // The weapon's axes are the held object's own: its barrel along the forward row.
+    bool demoPartTransform(int part, Mat4& out) const;
     void demoRestartDeath(const Vec3* position);
 
 

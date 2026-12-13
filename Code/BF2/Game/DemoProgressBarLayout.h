@@ -30,8 +30,8 @@ const Rect panelNode = { -1000, panel.y, 2800, panel.h };
 
 // The controls row: the speeds at the left, -10 s / pause / +10 s with the time after them, each
 // team's tickets at the right. The camera row below it, at the left: a movie camera icon, the
-// smoothing levels, the roll mode, the cinematic view, the camera lock, the flight between players
-// and the field of view.
+// smoothing levels, the roll mode, the cinematic view, the camera lock and the part it holds to, the
+// flight between players and the field of view.
 const int rowY = 459;
 const int row2Y = 481;
 const int buttonH = 18;
@@ -56,10 +56,20 @@ const Rect rollButton = { smoothX0 + smoothLevels * smoothW + (smoothLevels - 1)
                           24, buttonH };
 const Rect cinemaButton = { rollButton.x + rollButton.w + 4, row2Y, 24, buttonH };
 const Rect lockButton = { cinemaButton.x + cinemaButton.w + 4, row2Y, 24, buttonH };
+// The part of the followed player the lock holds the view to (demoLockPart): a box with the chosen one's
+// name, and a click on it opens the list of them, upwards. The names are a vehicle's, or a soldier's for a
+// player on foot, who has as many parts.
+enum LockPart { LockPart_Auto, LockPart_Vehicle, LockPart_Turret, LockPart_Muzzle, lockPartCount,
+                LockPart_Head = LockPart_Vehicle, LockPart_Torso, LockPart_Weapon };
+const char* const lockPartNames[2][lockPartCount] = { { "Auto", "Vehicle", "Turret", "Muzzle" },
+                                                      { "Auto", "Head", "Torso", "Weapon" } };
+const Rect lockPartSelect = { lockButton.x + lockButton.w + 2, row2Y, 64, buttonH };
+const Rect lockPartMenu = { lockPartSelect.x, row2Y - 2 - lockPartCount * buttonH, lockPartSelect.w,
+                            lockPartCount * buttonH };
 // How the view gets from one player to the next (demoPlayerFlight): a box with the chosen way's icon,
 // and a click on it opens the list of them, upwards.
 enum Flight { Flight_Off, Flight_Jump, Flight_Straight, Flight_Overhead, flightCount };
-const Rect flightSelect = { lockButton.x + lockButton.w + 4, row2Y, 36, buttonH };
+const Rect flightSelect = { lockPartSelect.x + lockPartSelect.w + 4, row2Y, 36, buttonH };
 const Rect flightMenu = { flightSelect.x, row2Y - 2 - flightCount * buttonH, flightSelect.w,
                           flightCount * buttonH };
 
@@ -197,7 +207,7 @@ struct Layout
     int left, right;                         // the HUD's visible x range
     int trackX, trackWidth;
     int laneIconX, speedX0, smoothX0, fogX0;
-    Rect cameraIcon, rollButton, cinemaButton, lockButton, flightSelect, flightMenu;
+    Rect cameraIcon, rollButton, cinemaButton, lockButton, lockPartSelect, lockPartMenu, flightSelect, flightMenu;
     Rect fovLabel, fovTrack, fovValue, fovArea;
     Rect flag1, flag2, tickets1, tickets2, seekText, fogIcon, sightButton, wallsButton;
     Rect clickArea;
@@ -219,6 +229,8 @@ inline Layout layoutFor(int extra)
     l.rollButton = movedBy(rollButton, -extra);
     l.cinemaButton = movedBy(cinemaButton, -extra);
     l.lockButton = movedBy(lockButton, -extra);
+    l.lockPartSelect = movedBy(lockPartSelect, -extra);
+    l.lockPartMenu = movedBy(lockPartMenu, -extra);
     l.flightSelect = movedBy(flightSelect, -extra);
     l.flightMenu = movedBy(flightMenu, -extra);
     l.fovLabel = movedBy(fovLabel, -extra);
