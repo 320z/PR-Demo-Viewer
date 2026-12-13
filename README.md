@@ -3,6 +3,10 @@
 Watch the [Project Reality: BF2](https://www.realitymod.com/) demos you have already recorded, on
 Windows, without opening the game itself.
 
+[![Video of PR Demo Viewer in use](https://img.youtube.com/vi/Bc-6YuuhVNE/maxresdefault.jpg)](https://youtu.be/Bc-6YuuhVNE)
+
+**[▶ Watch the video on YouTube](https://youtu.be/Bc-6YuuhVNE)**
+
 - Opens any `.bf2demo` recorded by the PR client, with the list of your demos, their maps and dates.
 - Seek anywhere on a progress bar that marks captures, vehicles lost, deaths and kills.
 - The game's scoreboard, with both teams' squads, scores and kits: click a name to follow that player.
