@@ -1,0 +1,88 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+
+namespace PRDemoViewer
+{
+    // A problem to show the player; Download is where the missing piece can be found, or null.
+    sealed class GameException : Exception
+    {
+        public string Download { get; }
+        public GameException(string message, string download = null) : base(message) { Download = download; }
+    }
+
+    // Opens a demo. The game runs inside this program's own data folder: everything it writes lands
+    // there, and what it does not find there it reads from the PR installation (OPENBF2_CONTENT).
+    static class Game
+    {
+        // Third-party libraries the game needs and this program does not carry: copied from the
+        // player's own installation into the data folder, where Windows looks for them.
+        static readonly string[] Libraries = { "binkw32.dll", "NovintHFX.dll", "BF2OpenAL.dll" };
+
+        static string Engine => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "engine", "BF2.exe");
+
+        // Opens the demo with the graphics, sound and window of a PR profile, or full screen without one.
+        public static Process Open(Demo demo, Installation pr, string data, Profile profile)
+        {
+            if (!File.Exists(Engine)) throw new GameException(Texts.EngineMissing);
+            if (Process.GetProcessesByName("BF2").Any() || Process.GetProcessesByName("PRBF2").Any())
+                throw new GameException(Texts.GameAlreadyOpen);
+            CheckWindowsComponents();
+
+            Directory.CreateDirectory(Path.Combine(data, "demos"));
+            Profile.Write(profile, Path.Combine(data, "profile", "Profiles", "Default"));
+            foreach (string name in Libraries)
+            {
+                var source = new FileInfo(Path.Combine(pr.Folder, name));
+                var copy = new FileInfo(Path.Combine(data, name));
+                if (!source.Exists) throw new GameException(Texts.LibraryMissing(name));
+                if (!copy.Exists || copy.Length != source.Length || copy.LastWriteTimeUtc != source.LastWriteTimeUtc)
+                    source.CopyTo(copy.FullName, true).IsReadOnly = false;      // or it could be neither updated nor uninstalled
+            }
+            File.WriteAllText(Path.Combine(data, "demos", "current.con"),
+                "demo.demoMode playback\r\ndemo.cameraMode user\r\ndemo.demoFile " + demo.Path.Replace('\\', '/') + "\r\n",
+                new UTF8Encoding(false));
+
+            // Full screen is a window without a frame over the whole screen.
+            int[] window = profile?.WindowSize;
+            int[] size = window ?? new[] { Screen.Width, Screen.Height };
+            var start = new ProcessStartInfo
+            {
+                FileName = Engine,
+                Arguments = "+modPath mods/pr +fullscreen 0 +szx " + size[0] + " +szy " + size[1] +
+                            " +restart 1 +demo demos/current.con",
+                WorkingDirectory = data,
+                UseShellExecute = false,
+                RedirectStandardError = true,
+            };
+            start.EnvironmentVariables["OPENBF2_CONTENT"] = pr.Folder;
+            start.EnvironmentVariables["OPENBF2_HOME"] = Path.Combine(data, "profile");
+            start.EnvironmentVariables["OPENBF2_BORDERLESS"] = window == null ? "1" : "0";
+            // Real pixels on a scaled screen, instead of a smaller picture stretched by Windows.
+            start.EnvironmentVariables["__COMPAT_LAYER"] = "HighDpiAware";
+            Process game = Process.Start(start);
+            Task.Run(() => SaveMessages(game, Path.Combine(data, "engine.log")));
+            return game;
+        }
+
+        static void SaveMessages(Process game, string path)
+        {
+            using (var log = new StreamWriter(path, false) { AutoFlush = true })
+                for (string line; (line = game.StandardError.ReadLine()) != null;)
+                    log.WriteLine(line);
+        }
+
+        static void CheckWindowsComponents()
+        {
+            string system = Environment.GetFolderPath(Environment.SpecialFolder.SystemX86);
+            Func<string, bool> has = name => File.Exists(Path.Combine(system, name));
+            if (!has("d3dx9_24.dll") || !has("d3dx9_25.dll"))
+                throw new GameException(Texts.DirectXMissing, "https://www.microsoft.com/download/details.aspx?id=8109");
+            if (!has("msvcp140.dll") || !has("vcruntime140.dll"))
+                throw new GameException(Texts.RuntimeMissing, "https://aka.ms/vs/17/release/vc_redist.x86.exe");
+        }
+    }
+}

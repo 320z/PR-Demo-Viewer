@@ -87,3 +87,8 @@ Code/BF2/External/python-embedded/py-src-2.3.4/PCbuild/*.exe
 Code/BF2/External/python-embedded/py-src-2.3.4/PCbuild/*.dll
 Code/BF2/External/python-embedded/py-src-2.3.4/PCbuild/*.lib
 Code/BF2/External/python-embedded/py-src-2.3.4/PCbuild/*.zip
+
+# PR Demo Viewer's packages and the app's build.
+/app/out/
+/app/src/bin/
+/app/src/obj/
