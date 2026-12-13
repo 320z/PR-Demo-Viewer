@@ -31,6 +31,11 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
+[InstallDelete]
+; An update leaves no file that only the previous version had.
+Type: filesandordirs; Name: "{app}\engine"
+Type: filesandordirs; Name: "{app}\licences"
+
 [Files]
 ; files.txt is the list the zip's own uninstaller goes by; here Windows' uninstaller does the work.
 Source: "*"; DestDir: "{app}"; Excludes: "files.txt"; Flags: ignoreversion recursesubdirs
@@ -41,6 +46,8 @@ Name: "{autodesktop}\PR Demo Viewer"; Filename: "{app}\PRDemoViewer.exe"; Tasks:
 
 [Run]
 Filename: "{app}\PRDemoViewer.exe"; Description: "{cm:LaunchProgram,PR Demo Viewer}"; Flags: nowait postinstall skipifsilent
+; The program's own update runs this installer silently and expects to be opened again.
+Filename: "{app}\PRDemoViewer.exe"; Flags: nowait skipifnotsilent
 
 [UninstallDelete]
 ; What the program wrote: settings, logs, the game's cache. Demos and PR profiles live elsewhere.

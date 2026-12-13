@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
@@ -51,6 +52,8 @@ namespace PRDemoViewer
         Installation pr;
         Process game;
         bool filling;    // the profiles are being filled: a selection is not the player's
+        Update update;
+        bool downloading;
 
         public MainWindow(string data, string file)
         {
@@ -60,6 +63,8 @@ namespace PRDemoViewer
             List.ItemsSource = rows;
             Site.NavigateUri = new Uri(Texts.Site);
             SiteText.Text = Texts.Site;
+            VersionText.Text = "  v" + Update.Current.ToString(3);
+            UpdatePage.NavigateUri = new Uri(Update.Page);
 
             LoadSettings();
             Texts.Use(Setting("language"));
@@ -74,22 +79,28 @@ namespace PRDemoViewer
             Fill();
             ShowTexts();
             if (file != null) Add(file);
+            FindUpdate();
         }
 
         // Every text that does not depend on a demo, in the current language.
         void ShowTexts()
         {
-            OpenButton.Content = Texts.OpenFile;
-            RefreshButton.Content = Texts.Refresh;
+            OpenText.Text = Texts.OpenFile;
+            RefreshButton.ToolTip = Texts.Refresh;
+            AutomationProperties.SetName(RefreshButton, Texts.Refresh);
             SettingsItem.Header = Texts.Settings;
             LanguageItem.Header = Texts.Language;
             foreach (MenuItem item in LanguageItem.Items) item.IsChecked = item.Tag == Texts.Current;
             FolderItem.Header = Texts.ChangeFolder;
+            UpdatesItem.Header = Texts.LookForUpdates;
+            UpdatesItem.IsChecked = LooksForUpdates;
+            LogsItem.Header = Texts.OpenLogs;
             UninstallItem.Header = Texts.Uninstall;
             ExitItem.Header = Texts.Exit;
             ProfileLabel.Text = Texts.ProfileLabel;
             ProfileNote.Text = Texts.ProfileNote;
             CreatedBy.Text = Texts.CreatedBy;
+            ShowUpdate();
             ShowStatus();
             ShowDetails();
         }
@@ -103,6 +114,74 @@ namespace PRDemoViewer
         }
 
         void OnSite(object sender, System.Windows.Navigation.RequestNavigateEventArgs e) => Process.Start(e.Uri.AbsoluteUri);
+
+        bool LooksForUpdates => Setting("updates") != "off";
+
+        async void FindUpdate()
+        {
+            if (Directory.Exists(Update.Folder(data)))
+                try { Directory.Delete(Update.Folder(data), true); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }     // it is still closing
+            if (!LooksForUpdates) return;
+            update = await Task.Run(Update.Find);
+            ShowUpdate();
+        }
+
+        void ShowUpdate()
+        {
+            UpdateBar.Visibility = update == null ? Visibility.Collapsed : Visibility.Visible;
+            if (update == null) return;
+            UpdateText.Text = downloading ? Texts.Downloading(update.Version) : Texts.UpdateFound(update.Version);
+            UpdatePageText.Text = Texts.WhatChanged;
+            UpdateButton.Content = CanInstall ? Texts.Update : Texts.Download;
+            NotNowButton.Content = Texts.NotNow;
+            UpdateButton.IsEnabled = NotNowButton.IsEnabled = !downloading;
+        }
+
+        // The zip's player extracts the new one; the installer updates what it installed.
+        bool CanInstall => update.HasInstaller && File.Exists(WindowsUninstaller);
+
+        async void OnUpdate(object sender, RoutedEventArgs e)
+        {
+            if (!CanInstall) { Process.Start(Update.Page); return; }
+            if (DemoOpen) { MessageBox.Show(this, Texts.CloseDemoFirst, Title); return; }
+            downloading = true;
+            ShowUpdate();
+            try
+            {
+                string installer = await update.Download(data);
+                if (DemoOpen) MessageBox.Show(this, Texts.CloseDemoFirst, Title);      // opened in the meantime
+                else
+                {
+                    App.Running.Dispose();
+                    Process.Start(installer, "/SILENT");        // it opens the new version when it is done
+                    Close();
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+                if (MessageBox.Show(this, Texts.UpdateFailed, Title, MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                    Process.Start(Update.Page);
+            }
+            downloading = false;
+            ShowUpdate();
+        }
+
+        void OnNotNow(object sender, RoutedEventArgs e)
+        {
+            update = null;
+            ShowUpdate();
+        }
+
+        void OnUpdates(object sender, RoutedEventArgs e)
+        {
+            Save("updates", LooksForUpdates ? "off" : "on");
+            UpdatesItem.IsChecked = LooksForUpdates;
+            if (!downloading) FindUpdate();
+        }
+
+        void OnLogs(object sender, RoutedEventArgs e) => Process.Start("explorer.exe", "\"" + data + "\"");
 
         // settings.txt holds one key=value per line.
         string SettingsFile => Path.Combine(data, "settings.txt");
@@ -281,15 +360,19 @@ namespace PRDemoViewer
 
         void OnExit(object sender, RoutedEventArgs e) => Close();
 
+        bool DemoOpen => game != null || Process.GetProcessesByName("BF2").Any();
+
+        // Put there by the installer; a folder extracted from the zip has none.
+        static string WindowsUninstaller => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "unins000.exe");
+
         void OnUninstall(object sender, RoutedEventArgs e)
         {
-            if (game != null || Process.GetProcessesByName("BF2").Any()) { MessageBox.Show(this, Texts.CloseDemoFirst, Title); return; }
+            if (DemoOpen) { MessageBox.Show(this, Texts.CloseDemoFirst, Title); return; }
             string program = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-            string installed = Path.Combine(program, "unins000.exe");
-            if (File.Exists(installed))     // put there by the installer: it asks, and removes the data folder too
+            if (File.Exists(WindowsUninstaller))     // it asks, and removes the data folder too
             {
                 App.Running.Dispose();
-                Process.Start(installed);
+                Process.Start(WindowsUninstaller);
                 Close();
                 return;
             }

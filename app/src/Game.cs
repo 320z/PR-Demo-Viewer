@@ -22,6 +22,9 @@ namespace PRDemoViewer
         // player's own installation into the data folder, where Windows looks for them.
         static readonly string[] Libraries = { "binkw32.dll", "NovintHFX.dll", "BF2OpenAL.dll" };
 
+        // Goes up when a change to the engine's shaders, or to how it compiles them, makes the stored ones useless.
+        const int ShaderFormat = 1;
+
         static string Engine => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "engine", "BF2.exe");
 
         // Opens the demo with the graphics, sound and window of a PR profile, or full screen without one.
@@ -33,6 +36,7 @@ namespace PRDemoViewer
             CheckWindowsComponents();
 
             Directory.CreateDirectory(Path.Combine(data, "demos"));
+            DropOldShaders(pr, data);
             Profile.Write(profile, Path.Combine(data, "profile", "Profiles", "Default"));
             foreach (string name in Libraries)
             {
@@ -64,15 +68,31 @@ namespace PRDemoViewer
             // Real pixels on a scaled screen, instead of a smaller picture stretched by Windows.
             start.EnvironmentVariables["__COMPAT_LAYER"] = "HighDpiAware";
             Process game = Process.Start(start);
-            Task.Run(() => SaveMessages(game, Path.Combine(data, "engine.log")));
+            string versions = "PR Demo Viewer " + Update.Current.ToString(3) + ", PR " + pr.Version + ", demo of PR " +
+                              demo.Version + " on " + demo.Map + ", " + Environment.OSVersion;
+            Task.Run(() => SaveMessages(game, versions, Path.Combine(data, "engine.log")));
             return game;
         }
 
-        static void SaveMessages(Process game, string path)
+        // The game keeps the shaders it compiled and goes by the files' dates, which an update of PR can
+        // leave older than them: another version of PR starts without any.
+        static void DropOldShaders(Installation pr, string data)
+        {
+            string note = Path.Combine(data, "shaders.txt"), current = ShaderFormat + " " + pr.Version;
+            string cache = Path.Combine(data, "profile", "mods", "pr", "cache");
+            if (File.Exists(note) && File.ReadAllText(note) == current) return;
+            if (File.Exists(note) && Directory.Exists(cache)) Directory.Delete(cache, true);
+            File.WriteAllText(note, current);
+        }
+
+        static void SaveMessages(Process game, string versions, string path)
         {
             using (var log = new StreamWriter(path, false) { AutoFlush = true })
+            {
+                log.WriteLine(versions);
                 for (string line; (line = game.StandardError.ReadLine()) != null;)
                     log.WriteLine(line);
+            }
         }
 
         static void CheckWindowsComponents()

@@ -43,6 +43,8 @@ namespace PRDemoViewer
         public static string OpenFile => T("Open another file", "Abrir outro arquivo", "Abrir otro archivo");
         public static string Refresh => T("Refresh list", "Atualizar lista", "Actualizar lista");
         public static string ChangeFolder => T("Change PR folder", "Trocar pasta do PR", "Cambiar carpeta de PR");
+        public static string LookForUpdates => T("Check for updates on opening", "Procurar atualizações ao abrir", "Buscar actualizaciones al abrir");
+        public static string OpenLogs => T("Open logs folder", "Abrir pasta de registros", "Abrir carpeta de registros");
         public static string Settings => T("Settings", "Configurações", "Configuración");
         public static string Language => T("Language", "Idioma", "Idioma");
         public static string Uninstall => T("Uninstall", "Desinstalar", "Desinstalar");
@@ -108,6 +110,19 @@ namespace PRDemoViewer
             "El juego se cerró con un error. Los registros están en " + log);
         public static string Ready(int count) =>
             count + (count == 1 ? " demo" : " demos") + T(" in {0}", " em {0}", " en {0}");
+
+        public static string UpdateFound(string version) => T(
+            "Version " + version + " is available.", "A versão " + version + " está disponível.", "La versión " + version + " está disponible.");
+        public static string Downloading(string version) => T(
+            "Downloading version " + version + "...", "Baixando a versão " + version + "...", "Descargando la versión " + version + "...");
+        public static string WhatChanged => T("What changed", "O que mudou", "Qué cambió");
+        public static string Update => T("Update", "Atualizar", "Actualizar");
+        public static string Download => T("Download", "Baixar", "Descargar");
+        public static string NotNow => T("Not now", "Agora não", "Ahora no");
+        public static string UpdateFailed => T(
+            "The update could not be installed. Open its page to download it?",
+            "Não consegui instalar a atualização. Abrir a página dela para baixar?",
+            "No pude instalar la actualización. ¿Abrir su página para descargarla?");
 
         public static string AskUninstall(string program, string data) => T(
             "Remove PR Demo Viewer from this computer?\n\nWhat will be deleted:\n" + program + "\n" + data +

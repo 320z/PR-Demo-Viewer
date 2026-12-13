@@ -54,6 +54,7 @@ Watch the Project Reality demos you have already recorded.
 
 Project Reality must be installed. This program only reads the installation and your PR profile; it never changes them.
 What it writes goes to %LOCALAPPDATA%\\PRDemoViewer. To remove everything, use Settings > Uninstall.
+When it opens it asks GitHub whether there is a newer version; that sends nothing about you and can be turned off in Settings.
 
 Not affiliated with the Project Reality team or EA. It contains no Project Reality or Battlefield 2 files; the icon is based on Project Reality's.
 
@@ -67,6 +68,7 @@ Assista às demos do Project Reality que você já gravou.
 
 É preciso ter o Project Reality instalado. O programa só lê a instalação e o seu perfil do PR, nunca altera nada neles.
 O que ele grava fica em %LOCALAPPDATA%\\PRDemoViewer. Para remover tudo, use Configurações > Desinstalar.
+Ao abrir, ele pergunta ao GitHub se há uma versão mais nova; isso não envia nada sobre você e pode ser desligado em Configurações.
 
 Sem ligação com a equipe do Project Reality nem com a EA. Não inclui nenhum arquivo do Project Reality nem do Battlefield 2; o ícone é baseado no do Project Reality.
 
@@ -80,6 +82,7 @@ Mira las demos de Project Reality que ya grabaste.
 
 Hay que tener Project Reality instalado. El programa solo lee la instalación y tu perfil de PR; nunca cambia nada en ellos.
 Lo que escribe queda en %LOCALAPPDATA%\\PRDemoViewer. Para quitarlo todo, usa Configuración > Desinstalar.
+Al abrirse pregunta a GitHub si hay una versión más nueva; eso no envía nada sobre ti y se puede desactivar en Configuración.
 
 Sin relación con el equipo de Project Reality ni con EA. No incluye ningún archivo de Project Reality ni de Battlefield 2; el icono se basa en el de Project Reality.
 """

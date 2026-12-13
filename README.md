@@ -30,6 +30,19 @@ itself uses. If one is missing, the program says so and offers Microsoft's page.
 What it writes (its settings, the logs and a cache) goes to `%LOCALAPPDATA%\PRDemoViewer`. To remove
 everything, use **Settings > Uninstall** or Windows' own list of programs.
 
+### Updates
+
+When it opens, the program asks GitHub whether there is a newer version and, if so, says it at the top
+of the window. The question carries nothing about you, and nothing is downloaded until you click
+**Update**. Turn it off in **Settings > Check for updates on opening**.
+
+With the zip, extract the new version to a new folder, or delete the old files first.
+
+### Reporting a problem
+
+**Settings > Open logs folder** shows the files to send: `engine.log` and `RendDX9Rebuilt.log`, before
+opening another demo, which starts them again.
+
 ## Controls
 
 | Input | Action |
@@ -39,7 +52,8 @@ everything, use **Settings > Uninstall** or Windows' own list of programs.
 | Right mouse button | Next camera: free, third person, first person |
 | Mouse, W/A/S/D, crouch/prone keys | Free camera: turn, fly, down and up (Shift is slow, sprint is fast) |
 | Mouse, mouse wheel | Third person: angle and distance |
-| E | Third person: lock the camera to the vehicle, the turret or the soldier's aim. W/S then move it up and down, A/D sideways |
+| W/S, A/D | Third person: move the camera up and down, and sideways |
+| E | Third person: lock the camera to the vehicle, the turret or the soldier's aim; the roll button in the bar keeps the horizon level |
 | Map and scoreboard keys | As in the game |
 
 [docs/demo-viewer.md](docs/demo-viewer.md) describes everything the viewer adds to the engine.
@@ -55,6 +69,14 @@ python app\build_app.py
 ```
 
 The folder, the zip and the installer come out in `app\out`.
+
+To release a version:
+
+1. Set `<Version>` in `app/src/PRDemoViewer.csproj`. If the engine's shaders changed, or how it
+   compiles them, add one to `ShaderFormat` in `app/src/Game.cs`.
+2. Build and test.
+3. Publish a GitHub release with the tag `v` and that version (`v1.2.0`), with `PR-Demo-Viewer-Setup.exe`
+   and `PR-Demo-Viewer.zip` attached under those names. The installed programs look for them there.
 
 | Where | What |
 | --- | --- |

@@ -12,11 +12,26 @@
       </Menu.ItemsPanel>
       <MenuItem x:Name="SettingsItem">
         <MenuItem x:Name="FolderItem" Click="OnChooseFolder"/>
+        <MenuItem x:Name="UpdatesItem" Click="OnUpdates"/>
+        <MenuItem x:Name="LogsItem" Click="OnLogs"/>
         <MenuItem x:Name="UninstallItem" Click="OnUninstall"/>
       </MenuItem>
       <MenuItem x:Name="LanguageItem"/>
       <MenuItem x:Name="ExitItem" Click="OnExit"/>
     </Menu>
+  </Border>
+  <Border x:Name="UpdateBar" DockPanel.Dock="Top" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+          BorderThickness="0,0,0,1" Padding="22,8,22,8" Visibility="Collapsed">
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="UpdateButton" Style="{StaticResource Quiet}" BorderBrush="{StaticResource Accent}" Click="OnUpdate"/>
+        <Button x:Name="NotNowButton" Style="{StaticResource Quiet}" Margin="8,0,0,0" Click="OnNotNow"/>
+      </StackPanel>
+      <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+        <Run x:Name="UpdateText"/><Run Text="   "/><Hyperlink x:Name="UpdatePage"
+        RequestNavigate="OnSite"><Run x:Name="UpdatePageText"/></Hyperlink>
+      </TextBlock>
+    </DockPanel>
   </Border>
   <Grid>
     <Grid.ColumnDefinitions>
@@ -29,8 +44,16 @@
                  TextWrapping="Wrap" Margin="2,12,0,0"/>
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-          <Button x:Name="RefreshButton" Style="{StaticResource Quiet}" Click="OnRefresh"/>
-          <Button x:Name="OpenButton" Style="{StaticResource Quiet}" Margin="8,0,0,0" Click="OnOpenFile"/>
+          <Button x:Name="RefreshButton" Style="{StaticResource Quiet}" Click="OnRefresh">
+            <TextBlock Style="{StaticResource Symbol}" Text="&#xE72C;"/>
+          </Button>
+          <Button Style="{StaticResource Quiet}" Margin="8,0,0,0" Click="OnOpenFile"
+                  AutomationProperties.Name="{Binding Text, ElementName=OpenText}">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Symbol}" Text="&#xE8E5;" Margin="0,0,8,0"/>
+              <TextBlock x:Name="OpenText"/>
+            </StackPanel>
+          </Button>
         </StackPanel>
         <TextBlock Text="Demos" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
       </DockPanel>
@@ -96,7 +119,7 @@
           <Button x:Name="WatchButton" Style="{StaticResource Primary}" Margin="0,0,0,18" Click="OnWatch"/>
           <TextBlock Foreground="{StaticResource Soft}" FontSize="12" TextWrapping="Wrap">
             <Run x:Name="CreatedBy"/><Run Text=" ("/><Hyperlink x:Name="Site"
-            RequestNavigate="OnSite"><Run x:Name="SiteText"/></Hyperlink><Run Text=")"/>
+            RequestNavigate="OnSite"><Run x:Name="SiteText"/></Hyperlink><Run Text=")"/><Run x:Name="VersionText"/>
           </TextBlock>
         </StackPanel>
         <StackPanel x:Name="Details" Margin="22,18,22,0">
