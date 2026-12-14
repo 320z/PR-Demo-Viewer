@@ -2,6 +2,7 @@
 
 #include "DemoCheckpoints.h"
 
+#include "../../Core/Debug.h"
 #include "../../Core/Ids.h"
 #include "../../Core/System.h"                          // g_system, WorldPref
 #include "../../IO/BitStream.h"
@@ -417,6 +418,7 @@ bool captureDemoCheckpoint(DemoCheckpoint& out, int tick, const DemoRecorder::St
                     }
                 }
                 writer.resetCompressionVector();
+                DebugErrorsContinue errorsContinue;      // an object that cannot be saved is left out
                 if (!io::networkManager->getNetUpdate(writer, descriptor, 0, io::StatePrecisionGhost,
                                                       true) || writer.m_error)
                 {
@@ -553,6 +555,7 @@ unsigned int applyDemoCheckpointGhosts(const DemoCheckpoint& checkpoint, unsigne
             }
             reader.m_readBitPos = ghost.bitOffset;
             reader.resetCompressionVector();
+            DebugErrorsContinue errorsContinue;
             io::networkManager->setNetUpdate(reader, descriptor, timeMs, true,
                                              io::StatePrecisionGhost);
             if (reader.m_error || reader.m_readBitPos != ghost.bitOffset + ghost.bitCount)

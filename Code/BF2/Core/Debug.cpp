@@ -4,6 +4,7 @@
 #include "Debug.h"
 #include "Hash.h"        // dice::hfe::Hash<K,V,HashFunc>, StringHashFunc. API proven by this TU:
 
+#include <cstdio>        // the line of an error that continues
 #include <cstdlib>       // abort
 
 namespace dice {
@@ -36,6 +37,11 @@ Debug::Debug(DebugType type, const std::string& file, int line, const std::strin
     // stringbuf::_M_stringbuf_init out of line, C2 inlines them - same three stores either way).
 }
 
+static thread_local bool s_errorsContinue = false;
+
+DebugErrorsContinue::DebugErrorsContinue() : m_previous(s_errorsContinue) { s_errorsContinue = true; }
+DebugErrorsContinue::~DebugErrorsContinue() { s_errorsContinue = m_previous; }
+
 // Dispatches the accumulated message through the registered callback after filtering.
 // Emitted types other than Log and Info terminate the process after the callback returns.
 Debug::~Debug()
@@ -51,6 +57,18 @@ Debug::~Debug()
     {
         forceAbort = true;
         m_type = DebugTypeAssert;
+    }
+
+    if (s_errorsContinue && m_type == DebugTypeError)
+    {
+        static int s_lines = 0;                         // enough to find the cause, not to fill the log
+        if (s_lines < 20)
+        {
+            ++s_lines;
+            std::fprintf(stderr, "[NETWORK] %s(%d): %s\n", m_file.c_str(), m_line, m_stream.str().c_str());
+            std::fflush(stderr);
+        }
+        return;
     }
 
     // Derive module from the parent directory and fileName from the basename.

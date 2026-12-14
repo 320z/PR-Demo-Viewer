@@ -38,6 +38,7 @@
 #include "../../Core/SettingsRepostitory.h"   // GSDebugGhostManager, boolGet +0x50
 
 #include <cstring>                            // memset - the 4 KB ghost table
+#include <set>                                // readData's mismatched records
 #include <string>                             // debugShowActiveGhosts' two locals
 
 namespace dice {
@@ -1687,8 +1688,8 @@ bool GhostManager::processReceivedPacket(io::BitStream* stream)
 
 // Read one ghost action: no-op, update or removal; action 2 is a protocol error.
 // Unknown/skipped descriptors consume the length-delimited payload. Known updates
-// must consume exactly that length or fail. Timestamps are milliseconds. Removal
-// deactivates the descriptor and conditionally disables the object.
+// must consume exactly that length; one that does not is named and skipped. Timestamps are
+// milliseconds. Removal deactivates the descriptor and conditionally disables the object.
 // [UNRESOLVED] The relationship between object and network-info bit 0x20 is unknown.
 // [RETIRE-WHEN: ghostmanager-real]
 bool GhostManager::readData(io::BitStream& stream)
@@ -1815,17 +1816,55 @@ bool GhostManager::readData(io::BitStream& stream)
 
     // the timestamp is milliseconds - see above.
     const float timeMs = 1000.0f * static_cast<float>(m_timeSeconds);
-    if (!io::networkManager->setNetUpdate(stream, desc, timeMs, ghostActive,
-                                          io::StatePrecisionGhost))
-        return false;                                    // [FRONTIER]; no m_error on this arm
+
+    // [CHOSEN, not recovered] The shipped client stops the game at a record that does not match its
+    // length. Continue at the end the record declares instead: only this object may look wrong. From
+    // then on only its first property, the object's own position and motion, is applied.
+    static std::set<std::pair<unsigned short, unsigned int> > s_mismatched;   // net id, template id
+    world::IObject* const object = io::networkManager->getObject(netId);
+    const std::pair<unsigned short, unsigned int> key(netId, object ? object->getTemplate()->getId() : 0u);
+    const bool mismatched = s_mismatched.count(key) != 0;
+    {
+        DebugErrorsContinue errorsContinue;
+        if (mismatched)
+        {
+            std::vector<io::INetworkable*>& first = desc->properties[0].networkables;
+            for (std::vector<io::INetworkable*>::iterator it = first.begin(); it != first.end(); ++it)
+            {
+                io::BSPosition start;
+                start.m_readWriteSwitch = stream.m_readWriteSwitch;
+                start.m_position        = before;
+                stream.setPosition(start);
+                (*it)->setNetUpdate(stream, timeMs, ghostActive, 0, io::StatePrecisionGhost);
+            }
+        }
+        else if (!io::networkManager->setNetUpdate(stream, desc, timeMs, ghostActive,
+                                                   io::StatePrecisionGhost))
+            return false;                                // [FRONTIER]; no m_error on this arm
+    }
 
     const unsigned int after =
         (stream.m_readWriteSwitch == 1) ? stream.m_readBitPos : stream.m_bitPos;
 
-    if (after - before == bits)                          // the length is verified
-        return true;
+    if (!mismatched)
+    {
+        if (after - before == bits)                      // the length is verified
+            return true;
+        s_mismatched.insert(key);
+        std::fprintf(stderr, "[NETWORK] %s (id %u) at %.0f s: %u bits read, %u expected, skipped\n",
+                     object ? object->getTemplate()->getName().c_str() : "unknown object",
+                     static_cast<unsigned int>(netId), m_timeSeconds, after - before, bits);
+        std::fflush(stderr);
+    }
 
-    m_error = 2;                                         // a payload that lied about its size
+    stream.m_errorCode = 0;                              // the payload may have run past the packet
+    stream.m_error     = false;
+    io::BSPosition end;
+    end.m_readWriteSwitch = stream.m_readWriteSwitch;
+    end.m_position        = before + bits;
+    if (stream.setPosition(end))
+        return true;
+    m_error = 2;                                         // a length past the end: disconnect
     return false;
 }
 

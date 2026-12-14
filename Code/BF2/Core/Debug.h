@@ -70,6 +70,20 @@ private:
     std::ostringstream m_stream;  // [this+16]  (the binary shows GCC 3.3-era ostringstream innards)
 };
 
+// [CHOSEN, not recovered] While one exists, an Error raised on this thread goes to stderr and the
+// caller's own error path runs, instead of ending the process. For the recorded state of one object.
+class DebugErrorsContinue
+{
+public:
+    DebugErrorsContinue();
+    ~DebugErrorsContinue();
+
+private:
+    bool m_previous;
+    DebugErrorsContinue(const DebugErrorsContinue&);
+    DebugErrorsContinue& operator=(const DebugErrorsContinue&);
+};
+
 // Free functions of the same TU (names/signatures frozen from mangled symbols)
 
 void setDebugCallback(DebugType type, DebugCallback callback, void* data);
