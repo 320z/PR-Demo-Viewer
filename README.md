@@ -47,6 +47,15 @@ of the window. The question carries nothing about you, and nothing is downloaded
 
 With the zip, extract the new version to a new folder, or delete the old files first.
 
+### ReShade
+
+ReShade works with the viewer. In its setup:
+
+- **Game:** click **Browse** and paste `%LOCALAPPDATA%\Programs\PR Demo Viewer\engine\BF2.exe`
+  (with the zip, `engine\BF2.exe` in the folder you extracted).
+- **Rendering API:** DirectX 9.
+- **Preset (optional):** a copy of your Project Reality's `ReShadePreset.ini`, for the same look as in the game.
+
 ### Reporting a problem
 
 **Settings > Open logs folder** shows the files to send: `engine.log` and `RendDX9Rebuilt.log`, before

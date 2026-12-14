@@ -33,8 +33,8 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [InstallDelete]
-; An update leaves no file that only the previous version had.
-Type: filesandordirs; Name: "{app}\engine"
+; An update leaves no file that only the previous version had. The engine folder is not emptied: the
+; player's ReShade lives there. A file the engine stops shipping needs its own line here.
 Type: filesandordirs; Name: "{app}\licences"
 
 [Files]
