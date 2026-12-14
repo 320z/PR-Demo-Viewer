@@ -120,7 +120,7 @@
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,-7,0">
               <Button Style="{StaticResource Mark}" Tag="{StaticResource GitHubMark}" ToolTip="GitHub" Click="OnMark"
-                      CommandParameter="https://github.com/samussd/PR-Demo-Viewer/releases/tag/v1.0.0"
+                      CommandParameter="https://github.com/samussd/PR-Demo-Viewer/releases/latest"
                       AutomationProperties.Name="GitHub"/>
               <Button Style="{StaticResource Mark}" Tag="{StaticResource YouTubeMark}" ToolTip="YouTube" Click="OnMark"
                       CommandParameter="https://www.youtube.com/@Samwkaz"
