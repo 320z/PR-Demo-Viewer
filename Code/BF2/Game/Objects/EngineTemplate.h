@@ -79,6 +79,12 @@ protected:
     /* 0x21C */ OverTimeDistribution m_distributionA;   // the torque curve (getTorque samples it) - ends 0x3C7
     // Gear count and ratios affect both drivetrain calculations and the network gear-field width.
 public:
+    // The shipped console setter keeps the count within 1..5: there are five gear ratios.
+    void setNumberOfGears(int v) { m_numberOfGears = v < 1 ? 1 : v > 5 ? 5 : v; }
+    int  getNumberOfGears() const { return m_numberOfGears; }
+    // The shipped console setter keeps the torque at 0.1 or more.
+    void  setTorque(float v) { m_torque = v < 0.1f ? 0.1f : v; }
+    float getTorque() const  { return m_torque; }
     /* 0x3C8 */ int   m_numberOfGears;                  // ctor 1
     /* 0x3CC */ float m_differential;                   // ctor 10.0
     /* 0x3D0 */ float m_torque;                         // ctor 60.0

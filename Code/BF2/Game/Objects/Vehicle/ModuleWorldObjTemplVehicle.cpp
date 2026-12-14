@@ -325,11 +325,12 @@ BF2_CONSOLE_PROPERTY_FN_NAMED("audio.newStyleAudio", bool, activeEngine() != 0,
 // The gear block - the three named dwords of the six-dword gap between the two
 // OverTimeDistributions (EngineTemplate.h +0x3C8/+0x3CC/+0x3D0, names proven by the engine
 // objects that consume them: getGearRatio walks curveB over g / numberOfGears, getCurrentRatio =
-// 3.5 * differential / gearRatio, getTorque = curveA(x) * torque). Plain field stores - the
-// retail 17-byte setters are one-dword writes, the RotationalBundle precedent.
-BF2_CONSOLE_FIELD(numberOfGears, int,   activeEngine(), m_numberOfGears, kObjTemplVehicleConsoleTag)
+// 3.5 * differential / gearRatio, getTorque = curveA(x) * torque). numberOfGears and
+// torque have limits (executors PE 0x51CA40, 0x51C6A0); the gear limit also sets the width of the gear
+// sent over the network. differential is a plain field store.
+BF2_CONSOLE_PROPERTY(numberOfGears, int, activeEngine(), setNumberOfGears, getNumberOfGears, kObjTemplVehicleConsoleTag)
 BF2_CONSOLE_FIELD(differential,  float, activeEngine(), m_differential,  kObjTemplVehicleConsoleTag)
-BF2_CONSOLE_FIELD(torque,        float, activeEngine(), m_torque,        kObjTemplVehicleConsoleTag)
+BF2_CONSOLE_PROPERTY(torque,     float, activeEngine(), setTorque, getTorque, kObjTemplVehicleConsoleTag)
 
 // executor PE 0x51D350: five float arguments.
 BF2_CONSOLE_METHOD_5(setGearRatios, activeEngine()->setGearRatios, activeEngine() != 0,

@@ -1002,6 +1002,9 @@ BF2_CONSOLE_PROPERTY_FN(damagedAmbientSoundLimit, float,
                         getActiveTemplate(CID_PlayerControlObjectTemplate) != 0,
                         GameTemplateConsoleAccess::getDamagedAmbientSoundLimit(),
                         GameTemplateConsoleAccess::setDamagedAmbientSoundLimit, kObjTemplGameConsoleTag)
+// pcoId - executor PE 0x4C6130. The seat number; seats without one are numbered in tree order.
+BF2_CONSOLE_PROPERTY(pcoId, int, GameTemplateConsoleAccess::playerControlObject(),
+                     setPcoId, getPcoId, kObjTemplGameConsoleTag)
 // neverDrawAs1p - ConsoleClass1086, executor 0x863D8B0: vtable +0x244 get / +0x240 set.
 BF2_CONSOLE_PROPERTY(neverDrawAs1p, bool, GameTemplateConsoleAccess::playerControlObject(),
                      setNeverDrawAs1p, getNeverDrawAs1p, kObjTemplGameConsoleTag)
