@@ -451,7 +451,7 @@ static const wchar_t* crashDumpFileName(const wchar_t* dumpDirectory)
 {
     static std::wstring s_fileName;
     if (s_fileName.empty())
-        s_fileName = std::wstring(dumpDirectory) + L"\\bf2_v"
+        s_fileName = std::wstring(dumpDirectory) + L"bf2_v"     // it ends in a separator; the \\?\ form takes no second one
                    + toWideString(BuildNrUtil::getBuildNrString()) + L".dmp";
     return s_fileName.c_str();
 }
