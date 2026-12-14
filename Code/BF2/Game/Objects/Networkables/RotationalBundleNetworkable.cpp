@@ -9,6 +9,7 @@
 #include "../Game/RotationalBundle.h"         // setState - the receiver's final act
 #include "../../../IO/BitStream.h"
 #include "../../../IO/Network/NetworkManager.h"   // StatePrecisionFull + the interp/extrap times
+#include "../../IGame.h"                           // [CHOSEN, not recovered] isPlayingDemo - readAngleChannel
 #include "../../../IO/Network/NetworkableInfo.h"  // getPredictionMode - predict's mode fork
 #include "../../../Core/Debug.h"
 #include "../../../Core/Ids.h"
@@ -134,6 +135,21 @@ float readUnitChannel(io::BitStream& stream, unsigned int width)
     if (!(2.0 / static_cast<double>(max) < std::fabs(f)))
         f = 0.0;
     return static_cast<float>(f);
+}
+
+// [CHOSEN, not recovered] writeUnitChannel cuts the angle to its step, so a turret read back as it
+// stands aims up to a step to the left. A playing demo takes the middle of the step, as
+// SoldierNetworkable's readLookAngle does for the soldier's own aim.
+float readAngleChannel(io::BitStream& stream, unsigned int width)
+{
+    if (!game || !game->isPlayingDemo())
+        return readUnitChannel(stream, width);
+    const unsigned int max = (1u << width) - 1u;         // 12 or 16 bits - never the raw arm
+    unsigned int q = 0;
+    stream.readBits(&q, width);
+    if (q == max)
+        return 1.0f;
+    return static_cast<float>((2.0 * q + 1.0) / max - 1.0);
 }
 
 } // namespace
@@ -330,11 +346,11 @@ void RotationalBundleNetworkable::setNetUpdate(io::BitStream& stream, float upda
     Record& rec = m_records[m_next];
 
     if (mask & 0x01)
-        rec.rotation[0] = readUnitChannel(stream, width) * 180.0f;
+        rec.rotation[0] = readAngleChannel(stream, width) * 180.0f;
     if (mask & 0x02)
-        rec.rotation[1] = readUnitChannel(stream, width) * 180.0f;
+        rec.rotation[1] = readAngleChannel(stream, width) * 180.0f;
     if (mask & 0x04)
-        rec.rotation[2] = readUnitChannel(stream, width) * 180.0f;
+        rec.rotation[2] = readAngleChannel(stream, width) * 180.0f;
 
     if (mask & 0x08)
         rec.speed[0] = readUnitChannel(stream, width) * (std::fabs(templ->m_maxSpeed.x) * 16.0f);

@@ -25,6 +25,7 @@
 #include "../../../Physics/SoldierResponse.h"      // m_byteFA (a friend grants the raw access)
 #include "../../../Animation/BoneAnimation/RagDollTemplate.h"   // anim::RagDoll - the bit-15 arm
 #include "../../../Scene/Object/ObjectTypes/Game/IPlayerControlObject.h"
+#include "../../IGame.h"                      // [CHOSEN, not recovered] isPlayingDemo - readLookAngle
 #include "../../../IO/BitStream.h"
 #include "../../../IO/Network/NetworkManager.h"    // BaseLineData, StatePrecisionFull, networkManager
 #include "../../../Core/Debug.h"
@@ -52,6 +53,27 @@ Vec3 soldierStatsColour()
 {
     Vec3 c; c.x = 250.0f; c.y = 0.0f; c.z = 0.0f;
     return c;
+}
+
+// One 12-bit look angle: q/4095 -> [0..1] -> *2-1 -> a 2/4095 deadzone -> the field's range.
+// [CHOSEN, not recovered] getNetUpdate cuts the angle to its step instead of rounding it, so read
+// back as it stands it is up to a whole step low: a recorded soldier aims to the left, 0.09 degrees
+// on average and 0.18 at most. A playing demo takes the middle of the step instead. Zero is cut to
+// 2047, whose middle is zero again, so the deadzone has nothing left to do; and a state that
+// DemoCheckpoints writes again stays on its step.
+float readLookAngle(io::BitStream& stream, float range)
+{
+    unsigned int q = 0;
+    stream.readBits(&q, 12);
+    const bool middle = game && game->isPlayingDemo();
+    float step = static_cast<float>(q);
+    if (middle && q < 4095)
+        step += 0.5f;
+    float centred = step / 4095.0f;
+    centred = centred + centred - 1.0f;
+    if (!middle && std::fabs(centred) <= 0.00048840052f)
+        centred = 0.0f;
+    return centred * range;
 }
 
 } // namespace
@@ -1130,47 +1152,14 @@ void SoldierNetworkable::setNetUpdate(io::BitStream& stream, float updateTime, b
         }
         else
         {
-            // q/4095 -> [0..1] -> *2-1 -> a 2/4095 deadzone -> the field's range. Per field.
             if (mask & 0x2)
-            {
-                unsigned int q = 0;
-                stream.readBits(&q, 12);
-                float centred = static_cast<float>(q) / 4095.0f;
-                centred = centred + centred - 1.0f;
-                if (std::fabs(centred) <= 0.00048840052f)
-                    centred = 0.0f;
-                rec->facingDegrees = centred * 360.0f;
-            }
+                rec->facingDegrees = readLookAngle(stream, 360.0f);
             if (mask & 0x4)
-            {
-                unsigned int q = 0;
-                stream.readBits(&q, 12);
-                float centred = static_cast<float>(q) / 4095.0f;
-                centred = centred + centred - 1.0f;
-                if (std::fabs(centred) <= 0.00048840052f)
-                    centred = 0.0f;
-                rec->lookLeftRightAngle = centred * 90.0f;
-            }
+                rec->lookLeftRightAngle = readLookAngle(stream, 90.0f);
             if (mask & 0x8)
-            {
-                unsigned int q = 0;
-                stream.readBits(&q, 12);
-                float centred = static_cast<float>(q) / 4095.0f;
-                centred = centred + centred - 1.0f;
-                if (std::fabs(centred) <= 0.00048840052f)
-                    centred = 0.0f;
-                rec->pendingTurn = centred * 180.0f;
-            }
+                rec->pendingTurn = readLookAngle(stream, 180.0f);
             if (mask & 0x10)
-            {
-                unsigned int q = 0;
-                stream.readBits(&q, 12);
-                float centred = static_cast<float>(q) / 4095.0f;
-                centred = centred + centred - 1.0f;
-                if (std::fabs(centred) <= 0.00048840052f)
-                    centred = 0.0f;
-                rec->lookUpDownAngle = centred * 90.0f;
-            }
+                rec->lookUpDownAngle = readLookAngle(stream, 90.0f);
         }
 
         // weapon zoom/state, flags - unconditional
