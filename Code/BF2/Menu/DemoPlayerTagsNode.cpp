@@ -13,7 +13,6 @@
 #include "../Game/DemoRecorder/DemoTimeline.h"
 #include "../Game/DemoRecorder/DemoViewerOverlay.h"
 #include "../Game/IGame.h"
-#include "../Game/HudInformationLayer.h"
 #include "../Game/Main/BF2.h"
 #include "../Game/Objects/GameLogicComp/IArmorGLComp.h"
 #include "../Game/Objects/IObject.h"
@@ -372,8 +371,8 @@ void DemoPlayerTagsNode::paintSelf(System* system, const NodeState*, const Rect*
 {
     const bool names = hfe::demoPlayerNames();
     const bool bars = hfe::demoHealthBars();
-    if ((!names && !bars) || !hfe::game || !hfe::game->isPlayingDemo() || hfe::demoCinematicView()
-        || !world::playerManager || !world::objectManager)
+    if ((!names && !bars) || !hfe::game || !hfe::game->isPlayingDemo() || !world::playerManager
+        || !world::objectManager)
         return;
     listTags(system, names, bars);
 

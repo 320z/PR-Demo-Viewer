@@ -160,7 +160,8 @@ void changeScoreboard(Bf2HudBuilder& builder, meme::System& system)
 // areas and its top layer), apart from those shown by one of the keep variables: the weapon and
 // vehicle sights (GuiIndex), the blinding flash, the scoreboard and levels list (Tab), setup, and
 // every Demo... variable, the demo's own. The top layer itself (TopLayerHud) stays: the bar hangs
-// on it, and the view keeps the bar.
+// on it, and the view keeps the bar. So do the names and the health bars over the world, which have their
+// own switches.
 // OpenPR: Project Reality has no IngameHud; its in-game HUD hangs on IngameHudCenter and
 // IngameHudCenterTop.
 const char* const cinematicParents[] = { "ingamehud", "ingamehudcenter", "ingamehudcentertop",
