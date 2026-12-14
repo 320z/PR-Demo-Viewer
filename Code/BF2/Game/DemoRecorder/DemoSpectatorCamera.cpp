@@ -642,7 +642,6 @@ bool demoSoldierView(world::IObject* soldier, Mat4& view)
         camera ? static_cast<world::IObject*>(camera->queryInterface(world::IID_IObject)) : 0;
     if (!cameraObject)
         return false;
-    own->updateCameraTransformation();
     view = Mat4::getIdentity();
     view.mult(cameraObject->getRelativeTransformation(), own->getAbsoluteTransformation());
     return true;

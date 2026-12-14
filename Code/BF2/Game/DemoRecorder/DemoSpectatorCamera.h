@@ -321,9 +321,10 @@ bool demoLockOnFoot();
 int  demoLockPart();
 bool demoLockPartHere(int part);               // the followed player has it
 void setDemoLockPart(int part);
-// [CHOSEN, not recovered] A soldier's eyes: his own camera, turned by his look angles now
-// (Soldier::updateCameraTransformation, which the game runs only for the player whose view is shown)
-// and carried by him. False when the object is no soldier or has no camera.
+// [CHOSEN, not recovered] A soldier's eyes: his own camera, carried by him. Every tick turns it by his look
+// angles (SoldierNetworkable::setSoldierStateHACK) and BF2FrameInterpolator eases it between ticks; turning it
+// again here would put the tick's angles back, in his arms and weapon too. False when the object is no soldier
+// or has no camera.
 bool demoSoldierView(world::IObject* soldier, Mat4& view);
 
 } // namespace hfe
