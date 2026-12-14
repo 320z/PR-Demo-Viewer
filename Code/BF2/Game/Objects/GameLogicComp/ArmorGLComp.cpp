@@ -1722,6 +1722,11 @@ void ArmorGLComp::playEffect()
     if (!gameLogic->isServer() && m_byte188 && m_byte25C)                       // +0x188 +0x25C (PE +0x274)
         return;
 
+    // [CHOSEN, not recovered] A vehicle without a destroyed state of its own (us_shp_swiftboat ends at
+    // -50) gets here from destroy(): an effect cannot be attached to it any more, addChild stops there.
+    if (effects && !m_byte188 && m_object->isObjectDestroyed())
+        return;
+
     if (effects)
     {
         int count = 0;

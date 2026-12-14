@@ -438,6 +438,17 @@ bool captureDemoCheckpoint(DemoCheckpoint& out, int tick, const DemoRecorder::St
     return true;
 }
 
+namespace {
+// Objects a checkpoint does not have leave without being blown up: no wreck state, effects or sound.
+void removeObject(IGameClient* client, unsigned short netId)
+{
+    const bool previous = world::IObject::useForceDestroy;
+    world::IObject::useForceDestroy = true;
+    client->destroyObject(netId);
+    world::IObject::useForceDestroy = previous;
+}
+} // namespace
+
 unsigned int executeDemoCheckpointEvents(const DemoCheckpoint& checkpoint, GameEventManager* events,
                                          IGameClient* client, unsigned int& failed)
 {
@@ -502,7 +513,7 @@ unsigned int executeDemoCheckpointEvents(const DemoCheckpoint& checkpoint, GameE
                              static_cast<unsigned>(createId), templ ? templ->getName().c_str() : "?",
                              "\n");
                 if (client)
-                    client->destroyObject(createId);
+                    removeObject(client, createId);
             }
         }
         event->executeClient();
@@ -597,7 +608,7 @@ unsigned int removeObjectsNotInDemoCheckpoint(const DemoCheckpoint& checkpoint, 
     {
         if (!io::networkManager->getObject(stray[i]))
             continue;                                   // went with a parent destroyed before it
-        client->destroyObject(stray[i]);
+        removeObject(client, stray[i]);
         ++removed;
     }
     return removed;
