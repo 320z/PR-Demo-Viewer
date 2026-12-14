@@ -279,6 +279,13 @@ Found while playing demos of mod content:
   - `BitStream::writeBits` never reads past the source field;
   - net update records carried forward in `Player`, `ScoreManager` and `SpawnGroup`;
   - the remote fire latch cleared after `stepWorld` reads it.
+  - a vehicle's gears kept within 1 to 5, as the game does: the count sets the size of the gear in the
+    recorded state;
+  - a recorded state that does not match its length is skipped, with a line in the log, instead of
+    ending the game;
+  - the recorded aim: the server cuts its angles to their step instead of rounding them, which puts every
+    soldier's aim 0.09 degrees to the left on average and a turret's 0.04. During playback they are read
+    as the middle of the step.
 - **Grappling hook, rope and ladder containers:** freed ropes and climbers, climb states, rope
   link rows and climb phase.
 - **Collision:** the root's collision chain reset before a child leaves it.
