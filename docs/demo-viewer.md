@@ -44,6 +44,8 @@ see [HUD content](#hud-content).
 | Left / right arrow | Field of view: narrower / wider, picking up speed while held and easing to a stop when let go |
 | 1-9 | Slow-motion ratios (retail) |
 | X | Players through walls |
+| V | Players' names |
+| H | Health bars over the players and the vehicles |
 | Q (commo rose) | Demo controls: restart (seeks to 0:00), 0.25x, -10 s, +10 s, and the game's other actions; the bar's buttons and the list of players |
 | Map keys | Big map and minimap zoom, for the followed player |
 | Tab (hold) | Scoreboard, with the pointer out: a click on a name follows that player (see below) |
@@ -123,7 +125,10 @@ time stay in the middle. The bar is built for the window the HUD is first drawn 
 - **View tools**, on the camera row under the tickets:
   - fog levels 0 to 3;
   - the followed player's line of sight;
-  - the players through walls.
+  - the players through walls;
+  - the players' names;
+  - the health bars. With the names or the bars on, a slider over these buttons sets how far from the
+    camera they show.
 - **Lanes:**
   - captures;
   - vehicles lost;
@@ -154,8 +159,20 @@ Seeking uses checkpoints taken every minute, so a jump costs at most a minute of
 - **Players through walls** (`demo.togglePlayersThroughWalls`): every living soldier's hidden
   parts, drawn over the world in his team's colour. The visible parts stay as they are. A
   soldier the game does not draw, such as one inside a closed vehicle, is not shown.
+- **Names** (`demo.togglePlayerNames`), on when a demo opens: every player's, in his team's colour, through
+  walls too. A vehicle has the names of all in it, in the order of its seats, with the camera within 25 m of
+  it. Farther away it has the first one's and how many more there are, as `[+2]`. The game's own name tags
+  are off while a demo plays.
+- **Health bars** (`demo.toggleHealthBars`): what is left of each soldier and vehicle in green, the rest in
+  grey. A soldier waiting for a medic has a bar all grey. An empty vehicle has a bar up to 300 m away, and a
+  wreck has none.
+- **Their distance** (`demo.setTagRange`): the names and the bars show up to 150 m from the camera.
+  The slider goes from 10 m to 1000 m, and its right end, All, is the whole map. They get fainter towards
+  the end of it. The field of view does not change the distance.
 
-All three, Space's focus and the flight between players act during demo playback only. The viewer publishes nothing
+In first person, the followed player and his vehicle have neither. The cinematic view hides both.
+
+All of these, Space's focus and the flight between players act during demo playback only. The viewer publishes nothing
 outside it, so a live game shows none of the overlay.
 
 ## Console commands
@@ -180,6 +197,9 @@ The `demo.*` commands added by the viewer:
 | `demo.setFogLevel <0..3>` | Fog level |
 | `demo.toggleSightLine` | Followed player's line of sight |
 | `demo.togglePlayersThroughWalls` | Players through walls |
+| `demo.togglePlayerNames` | Players' names |
+| `demo.toggleHealthBars` | Health bars over the players and the vehicles |
+| `demo.setTagRange <metres>` | How far from the camera both show; 0 = no limit |
 
 The HUD variables the bar reads are registered by `Game/HudInformationLayer.cpp` (`Demo...`).
 
@@ -214,6 +234,9 @@ drawn frame, the viewer publishes plain data through a class-manager simple sing
 - the soldiers to show and their colours.
 
 `RendDX9/DemoViewerOverlayDraw.cpp` draws it after the world, before the first-person passes.
+
+The names and the health bars are not part of it: `Menu/DemoPlayerTagsNode.h` draws them in the HUD, under
+the rest of it.
 
 - **Soldiers:** a soldier's skinned meshes are noted as the world draws them
   (`SkinnedMesh::draw`), then drawn again with the overlay's own shaders. These are compiled at

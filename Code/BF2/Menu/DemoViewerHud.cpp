@@ -9,6 +9,8 @@
 //     drawings, since the viewer shows the pointer there, and the viewer's actions on four buttons;
 //   - the list of players at the right with the demo controls: a node of OpenBF2's own
 //     (DemoPlayerListNode.h), which no HUD script can make;
+//   - the players' names and the health bars over the world: another such node (DemoPlayerTagsNode.h),
+//     before all the rest of the HUD;
 //   - the scoreboard (Tab, HudElementsScoreboard.con): its help line says what a click does in a demo;
 //   - the cinematic view: "hudBuilder.setNodeLogicShowVariable AND DemoCinematicView 0" after the
 //     show condition of each part of the game's HUD it hides, in the scripts that make those parts.
@@ -25,6 +27,7 @@
 #include "DemoViewerHud.h"
 #if !DEDICATED
 
+#include "DemoPlayerTagsNode.h"
 #include "DemoViewerHudFiles.h"
 #include "Ref2System.h"
 #include "../Game/DemoProgressBarLayout.h"
@@ -304,6 +307,22 @@ void hideInCinematicView(Bf2HudBuilder& builder, meme::System& system, const std
     }
 }
 
+// ---- the names and health bars over the world ----
+
+// First among what the HUD's root draws: everything else of the HUD goes over them.
+void addPlayerTags(meme::System& system)
+{
+    meme::Node* const root = system.getRootNode();
+    if (!root)
+        return;
+    meme::DemoPlayerTagsNode* const tags = new meme::DemoPlayerTagsNode(
+        "DemoPlayerTags", system.loadFont("Fonts/ingameChatFontLocalOutline_8.dif"));
+    const int place = root->getChildCount() > 1 ? 1 : 0;
+    tags->setChild(0, root->getChild(place));
+    root->setChild(place, tags);
+    system.registerObject(tags, nullptr);
+}
+
 } // anonymous namespace
 
 void addDemoViewerHudContent(Bf2HudBuilder& builder, menu::Ref2System& system, const std::string& hudScript)
@@ -323,6 +342,7 @@ void addDemoViewerHudContent(Bf2HudBuilder& builder, menu::Ref2System& system, c
     // A part of the bar's controls that HUD script has no words for.
     const demoBar::Rect list = demoBar::layoutFor(demoBar::builtExtra()).playerList;
     builder.createDemoPlayerListNode("DemoProgressControls", "DemoPlayerList", list.x, list.y, list.w, list.h);
+    addPlayerTags(system);
     changeScoreboard(builder, system);
     hideInCinematicView(builder, system, hudScript);
 }

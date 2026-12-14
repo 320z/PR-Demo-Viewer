@@ -59,6 +59,17 @@ void setDemoSightLine(bool on);
 // The soldiers drawn through walls, in their team's colour.
 bool demoPlayersThroughWalls();
 void setDemoPlayersThroughWalls(bool on);
+// The players' names and the health bars, over the players and the vehicles. Menu/DemoPlayerTagsNode.h
+// draws both.
+bool demoPlayerNames();
+void setDemoPlayerNames(bool on);
+bool demoHealthBars();
+void setDemoHealthBars(bool on);
+// How far from the camera both show, in metres; 0 is no limit.
+int  demoTagRange();
+void setDemoTagRange(int metres);
+// The player whose first-person view is shown, or -1.
+int  demoFirstPersonPlayer();
 // Each drawn frame of demo playback: publishes the overlay for the followed player (-1 for none)
 // and keeps the chosen fog. firstPerson: the view is that player's own, so his own line and body
 // are left out.

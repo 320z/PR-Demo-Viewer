@@ -89,16 +89,49 @@ const Rect flag2 = { rightMid + ticketsGap / 2, flag1.y, flagW, flagH };
 const Rect tickets1 = { rightX0, textY, flag1.x - flagGap - rightX0, 14 };
 const Rect tickets2 = { flag2.x + flagW + flagGap, textY, rightX1 - (flag2.x + flagW + flagGap), 14 };
 const Rect seekText = { rightX0, textY, rightX1 - rightX0, 14 };
-// The view tools, on the camera row under the tickets and centred like them: a fog icon and the fog
-// levels (0 = the map's own fog, 3 = none), then the followed player's line of sight and the players
-// through walls.
+// The view tools, on the camera row under the tickets, from its right end: a fog icon and the fog
+// levels (0 = the map's own fog, 3 = none), then the followed player's line of sight, the players
+// through walls, their names and the health bars.
 const int fogLevels = 4;
-const int viewToolsW = 14 + 4 + fogLevels * smoothW + (fogLevels - 1) * smoothGap + 8 + 24 + 4 + 24;
-const Rect fogIcon = { rightX0 + (rightX1 - rightX0 - viewToolsW) / 2, row2Y + 4, 14, 10 };
+const int viewToolsW = 14 + 4 + fogLevels * smoothW + (fogLevels - 1) * smoothGap + 8 + 4 * 24 + 3 * 4;
+const Rect fogIcon = { rightX1 - viewToolsW, row2Y + 4, 14, 10 };
 const int fogX0 = fogIcon.x + fogIcon.w + 4;
 const Rect sightButton = { fogX0 + fogLevels * smoothW + (fogLevels - 1) * smoothGap + 8, row2Y, 24,
                            buttonH };
 const Rect wallsButton = { sightButton.x + sightButton.w + 4, row2Y, 24, buttonH };
+const Rect namesButton = { wallsButton.x + wallsButton.w + 4, row2Y, 24, buttonH };
+const Rect healthButton = { namesButton.x + namesButton.w + 4, row2Y, 24, buttonH };
+// How far from the camera the names and the health bars show: a strip over the view tools, under the
+// list of players, there while either is on. The slider's steps grow with the distance, from tagRangeMin
+// to tagRangeMax; its last pixels are for no limit, which is 0 metres.
+const int tagRangeMin = 10;
+const int tagRangeMax = 1000;
+const int tagRangeDefault = 150;
+const int tagRangeAllReach = 5;
+const Rect tagRangeBox = { rightX0, 434, rightX1 - rightX0, buttonH };
+const Rect tagRangeLabel = { tagRangeBox.x + 6, tagRangeBox.y + 2 - textRaise, 48, 14 };
+const Rect tagRangeTrack = { tagRangeLabel.x + tagRangeLabel.w + 6, tagRangeBox.y + 7, 96, 4 };
+const Rect tagRangeValue = { tagRangeTrack.x + tagRangeTrack.w + 8, tagRangeLabel.y, 38, 14 };
+const Rect tagRangeArea = { tagRangeTrack.x - 6, tagRangeBox.y, tagRangeTrack.w + 12, buttonH };
+const int tagRangeSteps = tagRangeTrack.w - 1 - tagRangeAllReach;
+inline int tagRangeAtPixel(int pixel)
+{
+    if (pixel > tagRangeSteps)
+        return 0;
+    const float share = (pixel < 0 ? 0 : pixel) / static_cast<float>(tagRangeSteps);
+    const float metres = tagRangeMin + (tagRangeMax - tagRangeMin) * share * share * share;
+    const int step = metres < 100.0f ? 5 : metres < 300.0f ? 10 : 50;
+    return static_cast<int>(metres / step + 0.5f) * step;
+}
+inline int tagRangePixel(int metres)
+{
+    if (metres <= 0)
+        return tagRangeTrack.w - 1;
+    int pixel = 0;
+    while (pixel < tagRangeSteps && tagRangeAtPixel(pixel) < metres)
+        ++pixel;
+    return pixel;
+}
 
 // The list of players over the bar, at the right, while Q frees the pointer (Menu/DemoPlayerListNode.h):
 // between the map in the corner and the bar, and clear of the demo controls in the middle; a wider
@@ -109,7 +142,7 @@ const int playerListMoreW = 40;
 const int playerListY = 190;
 const int playerListHeader = 18;
 const int playerListRow = 15;
-const int playerListRows = 16;
+const int playerListRows = 15;
 const int playerListH = playerListHeader + playerListRows * playerListRow;
 
 // The field of view, after the flight between players: its name, a slider and its value in degrees. A line
@@ -209,7 +242,8 @@ struct Layout
     int laneIconX, speedX0, smoothX0, fogX0;
     Rect cameraIcon, rollButton, cinemaButton, lockButton, lockPartSelect, lockPartMenu, flightSelect, flightMenu;
     Rect fovLabel, fovTrack, fovValue, fovArea;
-    Rect flag1, flag2, tickets1, tickets2, seekText, fogIcon, sightButton, wallsButton;
+    Rect flag1, flag2, tickets1, tickets2, seekText, fogIcon, sightButton, wallsButton,
+         namesButton, healthButton, tagRangeBox, tagRangeLabel, tagRangeTrack, tagRangeValue, tagRangeArea;
     Rect clickArea;
     Rect playerList;
 };
@@ -245,6 +279,13 @@ inline Layout layoutFor(int extra)
     l.fogIcon = movedBy(fogIcon, extra);
     l.sightButton = movedBy(sightButton, extra);
     l.wallsButton = movedBy(wallsButton, extra);
+    l.namesButton = movedBy(namesButton, extra);
+    l.healthButton = movedBy(healthButton, extra);
+    l.tagRangeBox = movedBy(tagRangeBox, extra);
+    l.tagRangeLabel = movedBy(tagRangeLabel, extra);
+    l.tagRangeTrack = movedBy(tagRangeTrack, extra);
+    l.tagRangeValue = movedBy(tagRangeValue, extra);
+    l.tagRangeArea = movedBy(tagRangeArea, extra);
     l.clickArea.x = l.trackX - clickSlack;
     l.clickArea.y = clickArea.y;
     l.clickArea.w = l.trackWidth + 2 * clickSlack;

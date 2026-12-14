@@ -392,19 +392,33 @@ private:
     const char* m_demoFovString;
     bool m_demoFovHeld;
     bool m_demoFovPressed;
+    // The same for how far from the camera the names and the health bars show: DemoTagRangeX,
+    // DemoTagRangeString and DemoTagRangeShow, its strip is there.
+    int m_demoTagRangeX;
+    const char* m_demoTagRangeString;
+    bool m_demoTagRangeShow;
+    bool m_demoTagRangeHeld;
+    bool m_demoTagRangePressed;
+    void updateDemoTagRange(bool controlsOpen);
     // The viewer's own keys, with the bar open or closed: the left and right arrows move the field of
     // view too, the up and down ones the third-person view nearer and farther (holdDemoViewKeys), P
-    // pauses and plays and X shows the players through walls. P and X are down.
+    // pauses and plays, X shows the players through walls, V their names and H the health bars. Those four
+    // are down.
     bool m_demoPauseKey;
     bool m_demoWallsKey;
+    bool m_demoNamesKey;
+    bool m_demoHealthKey;
     void updateDemoKeys(IGameClient* client);
     void updateDemoFov(bool controlsOpen);
     // [CHOSEN, not recovered] The view tools: DemoFog%iSel, fog level i is the chosen one;
-    // DemoSightLine and DemoPlayersThroughWalls, those overlays are on (their buttons are marked).
+    // DemoSightLine, DemoPlayersThroughWalls, DemoPlayerNames and DemoHealthBars, those overlays are on
+    // (their buttons are marked).
     enum { demoFogButtons = demoBar::fogLevels };
     bool m_demoFogSel[demoFogButtons];
     bool m_demoSightLine;
     bool m_demoPlayersThroughWalls;
+    bool m_demoPlayerNames;
+    bool m_demoHealthBars;
     void updateDemoProgress(IGameClient* client);
 
 public:
@@ -485,7 +499,7 @@ void setDemoPlaybackSpeed(int percent);
 // (no message texts on screen); false outside demo playback.
 bool demoCinematicView();
 void setDemoCinematicView(bool on);
-void applyDemoCinematicNametags(bool cinematic);   // [CHOSEN, not recovered] GameClient.cpp
+void hideNametagsForDemo(bool hide);   // [CHOSEN, not recovered] GameClient.cpp
 } }
 #endif
 #endif

@@ -96,6 +96,10 @@ private:
     bool m_holding;
 };
 
+// What the viewer takes for a vehicle: a root object with a seat and a vehicle HUD, not a soldier and not
+// one of the containers a soldier rides in (ladder, zipline, rope, parachute).
+bool demoIsVehicle(world::IObject* object);
+
 // The hooks; each does nothing unless a demo plays with its clock synced.
 // ControlPointNetworkable::setNetUpdate: oldTeam is -2 when the update did not carry the owner.
 void demoTimelineControlPoint(world::IObject* controlPoint, int oldTeam, int newTeam);

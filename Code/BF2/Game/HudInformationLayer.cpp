@@ -1109,7 +1109,7 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     // (Menu/DemoViewerHud.cpp). The camera smoothing buttons mark the chosen level.
     const bool cinematic = client && demoCinematicView();
     m_demoCinematicView = cinematic;
-    applyDemoCinematicNametags(cinematic);                 // the 3D tags too
+    hideNametagsForDemo(client != 0);
     m_state.ChatListShow = !cinematic;
     for (int i = 0; i < demoSmoothButtons; ++i)
         m_demoCamSmoothSel[i] = client && demoCameraSmoothing() == i;
@@ -1119,10 +1119,13 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     if (client)
         updateDemoKeys(client);
     updateDemoFov(client && m_state.DemoRecInterfaceShow);
+    updateDemoTagRange(client && m_state.DemoRecInterfaceShow);
     for (int i = 0; i < demoFogButtons; ++i)
         m_demoFogSel[i] = client && demoFogLevel() == i;
     m_demoSightLine = client && demoSightLine();
     m_demoPlayersThroughWalls = client && demoPlayersThroughWalls();
+    m_demoPlayerNames = client && demoPlayerNames();
+    m_demoHealthBars = client && demoHealthBars();
 
     int elapsed = 0;
     int total = 0;
@@ -1410,30 +1413,63 @@ void HudInformationLayer::updateDemoKeys(IGameClient* client)
     if (wallsKey && !m_demoWallsKey)
         setDemoPlayersThroughWalls(!demoPlayersThroughWalls());
     m_demoWallsKey = wallsKey;
+    const bool namesKey = live && keyboard->keyDown(io::IDKey_V);
+    if (namesKey && !m_demoNamesKey)
+        setDemoPlayerNames(!demoPlayerNames());
+    m_demoNamesKey = namesKey;
+    const bool healthKey = live && keyboard->keyDown(io::IDKey_H);
+    if (healthKey && !m_demoHealthKey)
+        setDemoHealthBars(!demoHealthBars());
+    m_demoHealthKey = healthKey;
 }
 
-// [CHOSEN, not recovered] The field of view's slider, while Q frees the pointer: a press on it takes the
-// handle to the pointer, where it stays until the button is let go, wherever the pointer goes.
-void HudInformationLayer::updateDemoFov(bool controlsOpen)
+// [CHOSEN, not recovered] A slider of the bar's while Q frees the pointer: a press on its area takes the
+// handle to the pointer, where it stays until the button is let go, wherever the pointer goes. *pointerX:
+// the pointer's, while the handle is held.
+static bool demoSliderHeld(bool open, const demoBar::Rect& area, bool* pressedBefore, bool* held, int* pointerX)
 {
     float x = 0.0f;
     float y = 0.0f;
-    const bool pressed = controlsOpen && demoPointerPosition(&x, &y) && hudManager->getSystem()->pointerPressed();
-    const demoBar::Layout bar = demoBar::layoutFor(demoBar::builtExtra());
-    const demoBar::Rect& area = bar.fovArea;
+    const bool pressed = open && demoPointerPosition(&x, &y) && hudManager->getSystem()->pointerPressed();
     if (!pressed)
-        m_demoFovHeld = false;
-    else if (!m_demoFovPressed && x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h)
-        m_demoFovHeld = true;
-    m_demoFovPressed = pressed;
-    if (m_demoFovHeld)
-        setDemoFieldOfView(demoBar::fovAtPixel(static_cast<int>(std::floor(x)) - bar.fovTrack.x));
+        *held = false;
+    else if (!*pressedBefore && x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h)
+        *held = true;
+    *pressedBefore = pressed;
+    *pointerX = static_cast<int>(std::floor(x));
+    return *held;
+}
+
+void HudInformationLayer::updateDemoFov(bool controlsOpen)
+{
+    const demoBar::Layout bar = demoBar::layoutFor(demoBar::builtExtra());
+    int x = 0;
+    if (demoSliderHeld(controlsOpen, bar.fovArea, &m_demoFovPressed, &m_demoFovHeld, &x))
+        setDemoFieldOfView(demoBar::fovAtPixel(x - bar.fovTrack.x));
 
     const float degrees = demoFieldOfView();
     m_demoFovX = bar.fovTrack.x + demoBar::fovPixel(degrees) - demoBar::fovHandleW / 2;
     char text[16];
     std::snprintf(text, sizeof(text), "%d", static_cast<int>(degrees + 0.5f));
     updateString(&m_demoFovString, text);
+}
+
+// [CHOSEN, not recovered] The slider of how far the names and the health bars show. The description of
+// what lies under the hover line has the same place: the strip leaves it to that one, but not mid-drag.
+void HudInformationLayer::updateDemoTagRange(bool controlsOpen)
+{
+    const demoBar::Layout bar = demoBar::layoutFor(demoBar::builtExtra());
+    m_demoTagRangeShow = controlsOpen && (demoPlayerNames() || demoHealthBars())
+                         && (m_demoTagRangeHeld || !m_demoMarkerShow);
+    int x = 0;
+    if (demoSliderHeld(m_demoTagRangeShow, bar.tagRangeArea, &m_demoTagRangePressed, &m_demoTagRangeHeld, &x))
+        setDemoTagRange(demoBar::tagRangeAtPixel(x - bar.tagRangeTrack.x));
+
+    const int metres = demoTagRange();
+    m_demoTagRangeX = bar.tagRangeTrack.x + demoBar::tagRangePixel(metres) - demoBar::fovHandleW / 2;
+    char text[16];
+    std::snprintf(text, sizeof(text), metres > 0 ? "%d m" : "All", metres);
+    updateString(&m_demoTagRangeString, text);
 }
 
 // [CHOSEN, not recovered] While Q frees the pointer over the lanes (total > 0): the hover line (on
@@ -1715,6 +1751,9 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     m_demoFovX = 0;
     m_demoFovString = emptyString;
     m_demoFovHeld = m_demoFovPressed = false;
+    m_demoTagRangeX = 0;
+    m_demoTagRangeString = emptyString;
+    m_demoTagRangeShow = m_demoTagRangeHeld = m_demoTagRangePressed = false;
     for (int i = 0; i < demoFlights; ++i)
         m_demoFlightSel[i] = false;
     m_demoFlightMenuShow = m_demoLockPartMenuShow = m_demoMenuPressed = false;
@@ -1724,13 +1763,14 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     }
     m_demoLockPartString = m_demoLockPartName[0];
     m_demoLockPartNowGone = false;
-    m_demoPauseKey = m_demoWallsKey = false;
+    m_demoPauseKey = m_demoWallsKey = m_demoNamesKey = m_demoHealthKey = false;
     for (int i = 0; i < demoSmoothButtons; ++i)
         m_demoCamSmoothSel[i] = false;
     for (int i = 0; i < demoFogButtons; ++i)
         m_demoFogSel[i] = false;
     m_demoSightLine = false;
     m_demoPlayersThroughWalls = false;
+    m_demoPlayerNames = m_demoHealthBars = false;
     m_demoTicketsString[0] = m_demoTicketsString[1] = emptyWideString;
     for (int i = 0; i < 2; ++i) {
         m_demoTeamFlagPath[i] = emptyString;
@@ -2013,12 +2053,17 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     registerBool("DemoLockPartMenuShow", &m_demoLockPartMenuShow);
     registerInt("DemoFovX", &m_demoFovX);
     registerString("DemoFovString", &m_demoFovString);
+    registerInt("DemoTagRangeX", &m_demoTagRangeX);
+    registerString("DemoTagRangeString", &m_demoTagRangeString);
+    registerBool("DemoTagRangeShow", &m_demoTagRangeShow);
     for (int i = 0; i < demoSmoothButtons; ++i)
         registerBool(formatString("DemoCamSmooth%iSel", i), &m_demoCamSmoothSel[i]);
     for (int i = 0; i < demoFogButtons; ++i)
         registerBool(formatString("DemoFog%iSel", i), &m_demoFogSel[i]);
     registerBool("DemoSightLine", &m_demoSightLine);
     registerBool("DemoPlayersThroughWalls", &m_demoPlayersThroughWalls);
+    registerBool("DemoPlayerNames", &m_demoPlayerNames);
+    registerBool("DemoHealthBars", &m_demoHealthBars);
     registerWideString("DemoTeam1TicketsString", &m_demoTicketsString[0]);
     registerWideString("DemoTeam2TicketsString", &m_demoTicketsString[1]);
     registerString("DemoTeam1FlagPath", &m_demoTeamFlagPath[0]);
@@ -2373,6 +2418,7 @@ HudInformationLayer::~HudInformationLayer()
     if (m_demoTotalString != emptyString) ::operator delete(const_cast<char*>(m_demoTotalString));
     if (m_demoHoverString != emptyString) ::operator delete(const_cast<char*>(m_demoHoverString));
     if (m_demoFovString != emptyString) ::operator delete(const_cast<char*>(m_demoFovString));
+    if (m_demoTagRangeString != emptyString) ::operator delete(const_cast<char*>(m_demoTagRangeString));
     if (m_demoSeekString != emptyWideString) ::operator delete(const_cast<wchar_t*>(m_demoSeekString));
     if (m_demoTimeString != emptyString) ::operator delete(const_cast<char*>(m_demoTimeString));
     for (int i = 0; i < demoDescLines; ++i) {

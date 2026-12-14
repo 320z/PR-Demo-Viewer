@@ -1796,26 +1796,27 @@ bool demoCinematicView()
     return s_demoCinematicView && game != 0 && game->isPlayingDemo();
 }
 void setDemoCinematicView(bool on) { s_demoCinematicView = on; }
-// [CHOSEN, not recovered] The cinematic view hides the 3D tags as well: player
-// names and bars, vehicle and flag icons, orders. renderer.drawNametags (the byte the renderer's
-// frame tests before NametagManager::draw) goes off when the view starts and back to what it was
-// when it ends - or when the demo does, since this runs every frame with the view's current state.
-void applyDemoCinematicNametags(bool cinematic)
+// [CHOSEN, not recovered] Hides the game's 3D tags - player names and bars, vehicle and flag icons,
+// orders - while a demo plays: the viewer draws the names itself (Menu/DemoPlayerTagsNode.h).
+// renderer.drawNametags (the byte the renderer's frame tests before NametagManager::draw) goes off when
+// that starts and back to what it was when it ends - or when the demo does, since this runs every frame
+// with the current state.
+void hideNametagsForDemo(bool hide)
 {
     static bool s_applied = false;
     static bool s_savedOn = true;
-    if (cinematic == s_applied || !io::mainConsole)
+    if (hide == s_applied || !io::mainConsole)
         return;
-    s_applied = cinematic;
-    if (cinematic)
+    s_applied = hide;
+    if (hide)
     {
         std::string current;
         io::mainConsole->executeLine(std::string("renderer.drawNametags\n"), current,
                                      false, false, false, false, false);
         s_savedOn = current.find('0') == std::string::npos;
     }
-    io::mainConsole->executeLine(std::string(cinematic || !s_savedOn ? "renderer.drawNametags 0\n"
-                                                                     : "renderer.drawNametags 1\n"),
+    io::mainConsole->executeLine(std::string(hide || !s_savedOn ? "renderer.drawNametags 0\n"
+                                                                : "renderer.drawNametags 1\n"),
                                  io::Console::ignoredString_, false, false, false, false, false);
 }
 

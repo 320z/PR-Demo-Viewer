@@ -52,6 +52,10 @@ const float prLogDepthFar = 10000.0f;
 
 bool s_sightLine = false;
 bool s_playersThroughWalls = false;
+bool s_playerNames = true;
+bool s_healthBars = false;
+int  s_tagRange = demoBar::tagRangeDefault;
+int  s_firstPersonPlayer = -1;
 int  s_fogLevel = 0;
 
 // The map's fog and view distance, and what this file last left in the settings: a value that
@@ -252,6 +256,13 @@ bool demoSightLine() { return s_sightLine; }
 void setDemoSightLine(bool on) { s_sightLine = on; }
 bool demoPlayersThroughWalls() { return s_playersThroughWalls; }
 void setDemoPlayersThroughWalls(bool on) { s_playersThroughWalls = on; }
+bool demoPlayerNames() { return s_playerNames; }
+void setDemoPlayerNames(bool on) { s_playerNames = on; }
+bool demoHealthBars() { return s_healthBars; }
+void setDemoHealthBars(bool on) { s_healthBars = on; }
+int demoTagRange() { return s_tagRange; }
+void setDemoTagRange(int metres) { s_tagRange = metres > 0 ? metres : 0; }
+int demoFirstPersonPlayer() { return s_firstPersonPlayer; }
 
 void updateDemoViewerOverlay(int followedPlayerId, bool firstPerson)
 {
@@ -262,6 +273,7 @@ void updateDemoViewerOverlay(int followedPlayerId, bool firstPerson)
         s_overlayRegistered = true;
     }
     keepDemoFog();
+    s_firstPersonPlayer = firstPerson ? followedPlayerId : -1;
 
     world::IPlayer* const followed = followedPlayerId >= 0 && world::playerManager
         ? world::playerManager->getPlayerFromId(followedPlayerId) : 0;

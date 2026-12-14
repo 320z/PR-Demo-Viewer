@@ -16,6 +16,7 @@ Windows, without opening the game itself.
   muzzle, or to a soldier's head, torso or weapon, and turn with them.
 - From one player to the next with a cut, a jump, straight there, or up over the map as in GTA.
 - Field of view slider, fog levels, the followed player's line of sight, and players shown through walls.
+- Everybody's names and health bars over the players and the vehicles, up to the distance you choose.
 - English, Portuguese, Spanish and Russian.
 
 It only plays demos: the game in it cannot join or host a server.
@@ -66,6 +67,8 @@ opening another demo, which starts them again.
 | Up and down arrow keys | Third person: nearer and farther |
 | Left and right arrow keys | Field of view: narrower and wider |
 | X | Players through walls |
+| V | Players' names |
+| H | Health bars over the players and the vehicles |
 | Tab (hold) | Scoreboard: click a name to follow that player |
 | Map keys | As in the game |
 

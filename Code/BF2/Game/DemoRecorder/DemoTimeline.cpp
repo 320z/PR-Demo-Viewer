@@ -44,9 +44,9 @@ DemoTimelineEvent makeEvent(DemoTimelineEvent::Kind kind, int tick)
     return event;
 }
 
-// The vehicles a marker is for: a root object with a seat and a vehicle HUD, not a soldier and not
-// one of the containers a soldier rides in (ladder, zipline, rope, parachute).
-bool isVehicle(world::IObject* object)
+} // namespace
+
+bool demoIsVehicle(world::IObject* object)
 {
     if (!object || object->getParent())
         return false;
@@ -69,7 +69,6 @@ bool isVehicle(world::IObject* object)
     }
     return objectTemplate->queryComponent(world::IID_IVehicleHudCompTemplate) != 0;
 }
-} // namespace
 
 DemoTimeline::DemoTimeline()
     : m_recorder(0)
@@ -190,7 +189,7 @@ void demoTimelineArmor(world::IObject* object, bool wasDestroyed, bool isDestroy
     if (!timeline.active() || !object)
         return;
     const bool seen = timeline.seenBefore(object);   // as demoTimelineControlPoint
-    if (!isVehicle(object))
+    if (!demoIsVehicle(object))
         return;
     world::IPlayerControlObject* const pco = static_cast<world::IPlayerControlObject*>(
         object->queryInterface(world::IID_IPlayerControlObject));

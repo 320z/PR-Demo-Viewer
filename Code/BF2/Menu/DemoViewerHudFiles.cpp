@@ -452,6 +452,30 @@ const char* const wallsRows[] = {
     ".#.#....#..#..",
     "#.#.....#..#..",
     ".#.#....#..#.." };
+// The players' names: a label over a point, 14 x 10.
+const char* const namesRows[] = {
+    "##############",
+    "#............#",
+    "#.###.##.###.#",
+    "#............#",
+    "#.##.####....#",
+    "#............#",
+    "##############",
+    ".....####.....",
+    "......##......",
+    ".............." };
+// The health bars: a heart, 14 x 10.
+const char* const healthRows[] = {
+    "..###....###..",
+    ".#####..#####.",
+    ".############.",
+    ".############.",
+    "..##########..",
+    "...########...",
+    "....######....",
+    ".....####.....",
+    "......##......",
+    ".............." };
 
 // An uncompressed 32-bit DDS without mips. Every side is at least 8 (the engine skips smaller
 // mips); a node smaller than its texture stretches it.
@@ -770,7 +794,7 @@ std::string demoProgressScript()
     s.text("DemoProgressControls", "DemoBarFovValue", bar.fovValue, Left, none, "DemoFovString");
     s.button("DemoProgressControls", "DemoBarFov", bar.fovArea, none, none, "demo.setFovToPointer");
     s.line("rem The view tools at the right: the map's fog (0 = the map's own, 3 = none), the followed");
-    s.line("rem player's line of sight and the players through walls.");
+    s.line("rem player's line of sight, the players through walls, their names and the health bars.");
     s.picture("DemoProgressControls", "DemoBarFogIcon", bar.fogIcon, "bar_fog.dds");
     for (int i = 0; i < fogLevels; ++i) {
         const Rect fog = { bar.fogX0 + i * (smoothW + smoothGap), row2Y, smoothW, buttonH };
@@ -792,6 +816,18 @@ std::string demoProgressScript()
     s.picture("DemoProgressControls", "DemoBarWallsSel", bar.wallsButton, "bar_selected24.dds", none,
               "DemoPlayersThroughWalls");
     s.picture("DemoProgressControls", "DemoBarWallsIcon", wallsIconRect, "bar_walls.dds");
+    const Rect namesIconRect = { bar.namesButton.x + 5, row2Y + 4, 14, 10 };
+    const Rect healthIconRect = { bar.healthButton.x + 5, row2Y + 4, 14, 10 };
+    s.button("DemoProgressControls", "DemoBarNames", bar.namesButton, "bar_button24.dds", "bar_button24_hover.dds",
+             "demo.togglePlayerNames");
+    s.picture("DemoProgressControls", "DemoBarNamesSel", bar.namesButton, "bar_selected24.dds", none,
+              "DemoPlayerNames");
+    s.picture("DemoProgressControls", "DemoBarNamesIcon", namesIconRect, "bar_names.dds");
+    s.button("DemoProgressControls", "DemoBarHealth", bar.healthButton, "bar_button24.dds",
+             "bar_button24_hover.dds", "demo.toggleHealthBars");
+    s.picture("DemoProgressControls", "DemoBarHealthSel", bar.healthButton, "bar_selected24.dds", none,
+              "DemoHealthBars");
+    s.picture("DemoProgressControls", "DemoBarHealthIcon", healthIconRect, "bar_health.dds");
     s.line("rem A click on the lanes seeks where the hover line stands.");
     s.button("DemoProgressControls", "DemoBarSeek", bar.clickArea, none, none, "demo.seekDemoToPointer");
     s.line("");
@@ -824,6 +860,19 @@ std::string demoProgressScript()
                   format("DemoFlight%dSel", i));
         s.picture("DemoFlightMenu", format("DemoBarFlightMenuIcon%d", i), icon, flightTextures[i]);
     }
+    s.line("");
+
+    s.line("rem How far from the camera the names and the health bars show, while either is on.");
+    s.split("DemoTagRange", "DemoTagRangeShow");
+    const Rect rangeHandle = { bar.tagRangeTrack.x, bar.tagRangeBox.y + (buttonH - fovHandleH) / 2, fovHandleW,
+                               fovHandleH };
+    s.picture("DemoTagRange", "DemoBarTagRangeBack", bar.tagRangeBox, "bar_solid.dds", "0.10 0.11 0.12 0.85");
+    s.text("DemoTagRange", "DemoBarTagRangeLabel", bar.tagRangeLabel, Left, "Distance");
+    s.picture("DemoTagRange", "DemoBarTagRangeTrack", bar.tagRangeTrack, "bar_solid.dds", "0.42 0.44 0.42 0.95");
+    s.picture("DemoTagRange", "DemoBarTagRangeHandle", rangeHandle, "bar_solid.dds", light1, none,
+              "DemoTagRangeX");
+    s.text("DemoTagRange", "DemoBarTagRangeValue", bar.tagRangeValue, Left, none, "DemoTagRangeString");
+    s.button("DemoTagRange", "DemoBarTagRange", bar.tagRangeArea, none, none, "demo.setTagRangeToPointer");
     s.line("");
 
     s.line("rem The time under the hover line (or the seek's target).");
@@ -910,6 +959,8 @@ std::vector<DemoViewerHudFile> demoViewerHudFiles()
         { "bar_fog.dds", DEMO_ICON(fogRows, light) },
         { "bar_sight.dds", DEMO_ICON(sightRows, light) },
         { "bar_walls.dds", DEMO_ICON(wallsRows, light) },
+        { "bar_names.dds", DEMO_ICON(namesRows, light) },
+        { "bar_health.dds", DEMO_ICON(healthRows, light) },
         { "bar_icon_flag.dds", DEMO_ICON(flagRows, white) },
         { "bar_icon_vehicle.dds", DEMO_ICON(vehicleRows, white) },
         { "bar_icon_death.dds", DEMO_ICON(deathRows, white) },

@@ -298,6 +298,14 @@ void demoSetFovToPointer() {}
 void demoSetFogLevel(int level) { setDemoFogLevel(level); }
 void demoToggleSightLine() { setDemoSightLine(!demoSightLine()); }
 void demoTogglePlayersThroughWalls() { setDemoPlayersThroughWalls(!demoPlayersThroughWalls()); }
+// demo.togglePlayerNames and demo.toggleHealthBars: the players' names, and the health of the players and the
+// vehicles, over them; demo.setTagRange <metres>:
+// how far from the camera both show, 0 = no limit. demo.setTagRangeToPointer is that slider's click, as
+// demo.setFovToPointer.
+void demoTogglePlayerNames() { setDemoPlayerNames(!demoPlayerNames()); }
+void demoToggleHealthBars() { setDemoHealthBars(!demoHealthBars()); }
+void demoSetTagRange(int metres) { setDemoTagRange(metres); }
+void demoSetTagRangeToPointer() {}
 #endif
 } // namespace
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(restartDemo, demoRestart, queryGameClient() != 0, kGameConsoleTag)
@@ -342,6 +350,13 @@ BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleSightLine, demoToggleSightLine, queryGa
                                    kGameConsoleTag)
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(togglePlayersThroughWalls, demoTogglePlayersThroughWalls,
                                    queryGameClient() != 0, kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(togglePlayerNames, demoTogglePlayerNames, queryGameClient() != 0,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(toggleHealthBars, demoToggleHealthBars, queryGameClient() != 0,
+                                   kGameConsoleTag)
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setTagRange, demoSetTagRange, queryGameClient() != 0, int, kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(setTagRangeToPointer, demoSetTagRangeToPointer, queryGameClient() != 0,
+                                   kGameConsoleTag)
 #endif
 
 // Handed to the console registry by ModuleBF2::init, the way the original registers 0x8AD45A8.
