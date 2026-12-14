@@ -32,7 +32,7 @@ see [HUD content](#hud-content).
 
 | Input | Action |
 | --- | --- |
-| Space | Next player, down the [list of players](#list-of-players). In the free camera, it follows the player nearest the middle of the view (within 12°) in third person, flying there from the camera's place; with nobody there, the next player |
+| Space | Next player, down the [list of players](#list-of-players). In the free camera, it follows the player you are looking at in third person, flying there from the camera's place. He need not be in the very middle of the view: the nearer he is, the further off it he may be, and a player in sight goes before one behind a wall or a hill. With nobody there, the next player |
 | Shift + Space | Previous player, up the list |
 | P | Pause and play |
 | Right mouse (alt fire) | Next camera: free → third person → first person → free |

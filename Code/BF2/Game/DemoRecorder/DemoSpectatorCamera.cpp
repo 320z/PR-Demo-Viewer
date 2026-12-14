@@ -4,6 +4,7 @@
 
 #include "DemoRecorder.h"
 #include "DemoPlayerOrder.h"              // [CHOSEN, not recovered] the order of the players
+#include "DemoViewerOverlay.h"            // [CHOSEN, not recovered] players shown through walls
 #include "../DemoProgressBarLayout.h"     // [CHOSEN, not recovered] the fov slider's range
 #include "../IGame.h"
 #include "../SingletonServer.h"
@@ -22,6 +23,8 @@
 #include "../../Core/System.h"              // [CHOSEN, not recovered] the first-person view's clock
 #include "../../IO/Console/Console.h"
 #include "../../IO/Input/PlayerInput.h"
+#include "../../Scene/Object/ObjectManager.h"     // [CHOSEN, not recovered] the line to a player
+#include "../../Scene/Object/ObjectPredicator.h"
 #include "../../Scene/Object/PlayerManager.h"
 #include "../../Scene/Object/ObjectTypes/Base/ObjectTemplateManager.h"
 
@@ -148,10 +151,21 @@ inline float easeRate(float& rate, float wanted, float tau, float step)
     return way;
 }
 
-// [CHOSEN, not recovered] Space in the free camera (focusPlayerInView): the players it considers lie
-// within this angle of the middle of the view; the flight to the follow view takes from
-// focusMinSeconds, plus focusSecondsPerMetre for each metre to go, up to focusMaxSeconds.
+// [CHOSEN, not recovered] Space in the free camera (focusPlayerInView). A player counts up to
+// focusConeDegrees past his own size from the middle of the view, and up to focusNearConeDegrees more
+// the nearer he is (half of it at focusNearMetres). Among those, each doubling of the distance weighs as
+// much as focusDoublingDegrees off the middle, counted from focusCloseMetres on, and not being in sight
+// as much as focusHiddenDegrees. Degrees and metres are those of the original field of view.
 const float focusConeDegrees     = 12.0f;
+const float focusNearConeDegrees = 12.0f;
+const float focusNearMetres      = 30.0f;
+const float focusDoublingDegrees = 1.5f;
+const float focusCloseMetres     = 10.0f;
+const float focusHiddenDegrees   = 8.0f;
+const float focusSoldierRadius   = 1.0f;
+const float focusVehicleShare    = 0.5f;          // of a vehicle's bounding radius
+// The flight to the follow view takes from focusMinSeconds, plus focusSecondsPerMetre for each metre to
+// go, up to focusMaxSeconds.
 const float focusMinSeconds      = 0.6f;
 const float focusSecondsPerMetre = 0.004f;
 const float focusMaxSeconds      = 1.8f;
@@ -163,8 +177,10 @@ const float flightGroundGap      = 2.0f;
 // A flight into a first-person view ends this close to the player's eyes: past that the view would go
 // through his own head.
 const float flightEyeReach       = 0.6f;
-// A soldier stands on his position; the view aims at his chest.
-const float focusSoldierHeight   = 1.0f;
+// A soldier's position is the middle of his body, a metre over his feet; the view aims at his chest, with
+// his head this far over it.
+const float focusSoldierHeight   = 0.2f;
+const float focusSoldierHead     = 0.4f;
 
 // The overhead flight (see the header): its heights over the player, in metres, and from how far apart
 // it goes up to each. No higher than this share of what the view distance and the fog leave to see:
@@ -1993,18 +2009,40 @@ void DemoSpectatorCamera::updateLookAtMatrix()
     calcLookAtMatrix(m_transform, eye, target, up);
 }
 
+// [CHOSEN, not recovered] True while nothing that stops a bullet stands between the two points; `own` is
+// the player's soldier or vehicle itself.
+static bool pointInSight(const Vec3& from, const Vec3& to, world::IObject* own)
+{
+    if (!world::objectManager)
+        return true;
+    const Vec3 direction = { to.x - from.x, to.y - from.y, to.z - from.z };
+    world::IObject* hitObject = 0;
+    Vec3 hitPoint = { 0.0f, 0.0f, 0.0f };
+    Vec3 hitNormal = { 0.0f, 0.0f, 0.0f };
+    int hitPart = 0;
+    world::ProjectileVsTargetPredicator predicator(0x100u, 8u, own, 0);
+    return !world::objectManager->intersectLine(hitObject, hitPoint, hitNormal, hitPart, from, direction,
+                                                &predicator, true, false, false, true, 0u);
+}
+
 // [CHOSEN, not recovered] Space in the free camera (see the header). The candidates are the players
 // updateSpectateTarget would follow: alive, in a vehicle (a soldier on foot is his own). The one
-// nearest the middle of the view wins; the follow view's orbit is set so that its eye lies on the
-// line from the player to the camera, which keeps the flight short and its turn small.
+// nearest the middle of the view wins, where a nearer player may be further off it than a distant one,
+// and one in sight further than one behind a wall or a hill (all are in sight while the players show
+// through walls). The follow view's orbit is set so that its eye lies on the line from the player to the
+// camera, which keeps the flight short and its turn small.
 bool DemoSpectatorCamera::focusPlayerInView()
 {
     const Vec3 eye = { m_transform.m[12], m_transform.m[13], m_transform.m[14] };
     float forward[3] = { m_transform.m[8], m_transform.m[9], m_transform.m[10] };
     normaliseVector(forward);
 
-    const float minCosine = std::cos(focusConeDegrees * 3.14159265f / 180.0f);
-    float bestCosine = minCosine;
+    // How far the picture's edge lies from its middle, against the original field of view (one radian
+    // from top to bottom): a narrower one brings the players closer and spreads them out.
+    const float zoom = std::tan(0.5f) / std::tan(0.5f * demoFieldOfViewScale());
+    const float degrees = 180.0f / 3.14159265f;
+    const bool throughWalls = demoPlayersThroughWalls();
+    float bestCost = 0.0f;
     int best = -1;
     for (int id = 0; id < 256; ++id)
     {
@@ -2012,18 +2050,42 @@ bool DemoSpectatorCamera::focusPlayerInView()
         if (!player || !player->getIsAlive() || !player->getVehicle())
             continue;
         world::IObject* const root = world::getRootParent(player->getVehicle());
-        const Vec3& position = root->getAbsolutePosition();
-        const float lift = root == player->getDefaultVehicle() ? focusSoldierHeight : 0.0f;
-        float to[3] = { position.x - eye.x, position.y + lift - eye.y, position.z - eye.z };
+        const bool onFoot = root == player->getDefaultVehicle();
+        Vec3 middle = root->getAbsolutePosition();
+        if (onFoot)
+            middle.y += focusSoldierHeight;
+        const float to[3] = { middle.x - eye.x, middle.y - eye.y, middle.z - eye.z };
         const float distance = std::sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
-        if (distance < 0.5f)
+        const float ahead = to[0] * forward[0] + to[1] * forward[1] + to[2] * forward[2];
+        if (distance < 0.5f || ahead <= 0.0f)
             continue;
-        const float cosine = (to[0] * forward[0] + to[1] * forward[1] + to[2] * forward[2]) / distance;
-        if (cosine > bestCosine)
+        float radius = onFoot ? focusSoldierRadius : focusVehicleShare * root->getVisualBoundingRadius();
+        if (radius < focusSoldierRadius)
+            radius = focusSoldierRadius;
+
+        const float aside = std::sqrt(clampFloat(distance * distance - ahead * ahead, 0.0f, distance * distance));
+        const float angle = std::atan2(aside * zoom, ahead) * degrees;
+        const float size  = std::atan2(radius * zoom, distance) * degrees;
+        const float away  = distance / zoom;
+        if (angle - size > focusConeDegrees + focusNearConeDegrees / (1.0f + away / focusNearMetres))
+            continue;
+        // Within his own size the angle counts a quarter, so that of two players side by side the one in
+        // the middle still wins.
+        float cost = angle - 0.75f * (angle < size ? angle : size)
+                   + focusDoublingDegrees * std::log(1.0f + away / focusCloseMetres) / std::log(2.0f);
+        if (best >= 0 && cost >= bestCost)
+            continue;
+        if (!throughWalls)
         {
-            bestCosine = cosine;
-            best = id;
+            Vec3 top = middle;
+            top.y += onFoot ? focusSoldierHead : 0.5f * radius;     // a vehicle's roof
+            if (!pointInSight(eye, middle, root) && !pointInSight(eye, top, root))
+                cost += focusHiddenDegrees;
+            if (best >= 0 && cost >= bestCost)
+                continue;
         }
+        bestCost = cost;
+        best = id;
     }
     if (best < 0)
         return false;
