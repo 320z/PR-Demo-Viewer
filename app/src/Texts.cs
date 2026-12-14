@@ -36,8 +36,8 @@ namespace PRDemoViewer
         // One text per language, in the order of UiLanguage.All.
         static string T(params string[] texts) => texts[index];
 
-        public const string Site = "https://github.com/samussd";
         public static string CreatedBy => T("Created by samu", "Criado por samu", "Creado por samu", "Автор: samu");
+        public static string DiscordCopied(string name) => string.Format(T("Discord name copied: {0}", "Nome no Discord copiado: {0}", "Nombre de Discord copiado: {0}", "Имя в Discord скопировано: {0}"), name);
 
         public static string Watch => T("Watch", "Assistir", "Ver", "Смотреть");
         public static string Running => T("Demo is open", "Demo aberta", "Demo abierta", "Демо открыто");

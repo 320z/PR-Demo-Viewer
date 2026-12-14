@@ -117,10 +117,23 @@
                        Margin="0,7,0,0"/>
           </StackPanel>
           <Button x:Name="WatchButton" Style="{StaticResource Primary}" Margin="0,0,0,18" Click="OnWatch"/>
-          <TextBlock Foreground="{StaticResource Soft}" FontSize="12" TextWrapping="Wrap">
-            <Run x:Name="CreatedBy"/><Run Text=" ("/><Hyperlink x:Name="Site"
-            RequestNavigate="OnSite"><Run x:Name="SiteText"/></Hyperlink><Run Text=")"/><Run x:Name="VersionText"/>
-          </TextBlock>
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,-7,0">
+              <Button Style="{StaticResource Mark}" Tag="{StaticResource GitHubMark}" ToolTip="GitHub" Click="OnMark"
+                      CommandParameter="https://github.com/samussd/PR-Demo-Viewer/releases/tag/v1.0.0"
+                      AutomationProperties.Name="GitHub"/>
+              <Button Style="{StaticResource Mark}" Tag="{StaticResource YouTubeMark}" ToolTip="YouTube" Click="OnMark"
+                      CommandParameter="https://www.youtube.com/@Samwkaz"
+                      AutomationProperties.Name="YouTube"/>
+              <Button Style="{StaticResource Mark}" Tag="{StaticResource TikTokMark}" ToolTip="TikTok" Click="OnMark"
+                      CommandParameter="https://www.tiktok.com/@samwka_"
+                      AutomationProperties.Name="TikTok"/>
+              <Button Style="{StaticResource Mark}" Tag="{StaticResource DiscordMark}" x:Name="DiscordButton" Click="OnDiscord"
+                      AutomationProperties.Name="Discord"/>
+            </StackPanel>
+            <TextBlock x:Name="CreatedBy" VerticalAlignment="Center" Foreground="{StaticResource Soft}" FontSize="12"
+                       TextWrapping="Wrap"/>
+          </DockPanel>
         </StackPanel>
         <StackPanel x:Name="Details" Margin="22,18,22,0">
           <TextBlock x:Name="MapLabel" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>

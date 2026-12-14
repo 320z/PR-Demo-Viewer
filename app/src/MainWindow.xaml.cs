@@ -61,9 +61,6 @@ namespace PRDemoViewer
             durations = new Durations(Path.Combine(data, "durations.txt"));
             InitializeComponent();
             List.ItemsSource = rows;
-            Site.NavigateUri = new Uri(Texts.Site);
-            SiteText.Text = Texts.Site;
-            VersionText.Text = "  v" + Update.Current.ToString(3);
             UpdatePage.NavigateUri = new Uri(Update.Page);
 
             LoadSettings();
@@ -99,7 +96,8 @@ namespace PRDemoViewer
             ExitItem.Header = Texts.Exit;
             ProfileLabel.Text = Texts.ProfileLabel;
             ProfileNote.Text = Texts.ProfileNote;
-            CreatedBy.Text = Texts.CreatedBy;
+            ShowAuthor();
+            DiscordButton.ToolTip = "Discord: " + DiscordName;
             ShowUpdate();
             ShowStatus();
             ShowDetails();
@@ -114,6 +112,25 @@ namespace PRDemoViewer
         }
 
         void OnSite(object sender, System.Windows.Navigation.RequestNavigateEventArgs e) => Process.Start(e.Uri.AbsoluteUri);
+
+        void ShowAuthor() => CreatedBy.Text = Texts.CreatedBy + "  v" + Update.Current.ToString(3);
+
+        void OnMark(object sender, RoutedEventArgs e) => Process.Start((string)((Button)sender).CommandParameter);
+
+        // Discord has no page for an account's name: a click copies it and says so for a while in the
+        // author's place.
+        const string DiscordName = "samwka";
+        int discordClicks;
+
+        async void OnDiscord(object sender, RoutedEventArgs e)
+        {
+            // Another program may hold the clipboard: the name is in the text either way.
+            try { Clipboard.SetDataObject(DiscordName, true); CreatedBy.Text = Texts.DiscordCopied(DiscordName); }
+            catch (System.Runtime.InteropServices.ExternalException) { CreatedBy.Text = "Discord: " + DiscordName; }
+            int click = ++discordClicks;
+            await Task.Delay(4000);
+            if (click == discordClicks) ShowAuthor();
+        }
 
         bool LooksForUpdates => Setting("updates") != "off";
 
