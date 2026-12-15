@@ -65,6 +65,7 @@
 #include "../Utility/Vars.h"                       // [CHOSEN, not recovered] demo-timeline-prepass
 #include "../DemoRecorder/DemoStateDump.h"          // [CHOSEN, not recovered] OPENBF2_STATE_DUMP
 #include "../DemoRecorder/DemoCheckpoints.h"        // [CHOSEN, not recovered] demo checkpoints
+#include "../../Geom/ParticleSystem/ParticleSystemManager.h" // [CHOSEN] particles of destroyed effects
 #include "../HudInformationLayer.h"                 // [CHOSEN] the HUD pointer across a seek
 #include "../Common/DataBlockManager.h"             // [CHOSEN] checkpoints: a data block in transit
 #include "../Common/StringManager.h"                // [CHOSEN] checkpoints: a string in transit
@@ -427,6 +428,47 @@ bool s_demoSeekRewindWaits = false;
 int* const g_demoTimelinePrepass = Vars::getInt("demo-timeline-prepass", 1);
 // The pass stops this far before the end, so the stream does not run out.
 const int demoTimelinePrepassEndMargin = 30;
+
+// [CHOSEN, not recovered] A destroyed effect lets go of its particle systems that still have live
+// particles: they stop emitting and play on alone, with no owner or effect controller, until their
+// last particle dies (ParticleSystemManager removeInstance). Smoke lives for tens of seconds, so after a
+// demo rewind the smoke of the later time hung on in the earlier one. Each world reset of a demo
+// clears them. A system still held by a particle of another emitter (byte +5) belongs to that
+// emitter; clearing an emitter lets go of such systems, so a few passes catch them too.
+void clearDetachedParticles()
+{
+    geom::IParticleSystemManager* const manager = geom::asParticleSystemManager(
+        classManager->getSingleton(std::string("ParticleSystemManager")));
+    if (!manager)
+        return;
+    const geom::ParticleSystemInstanceList* const systems = manager->getInstances();
+    unsigned int cleared = 0;
+    for (int pass = 0; pass < 4; ++pass)
+    {
+        bool any = false;
+        // Re-read on every step, as Player::handleGasClouds does: the calls may move the vector.
+        for (unsigned int i = 0; ; ++i)
+        {
+            geom::IParticleSystemInstance* const* const first = systems->begin();
+            if (!first || i >= static_cast<unsigned int>(systems->end() - first))
+                break;
+            geom::IParticleSystemInstance* const system = first[i];
+            if (!system || reinterpret_cast<const unsigned char*>(system)[5] || system->getEffectController()
+                || system->reserved12() || system->reserved39() <= 0)
+                continue;
+            system->reserved02();                       // clear particles
+            any = true;
+            ++cleared;
+        }
+        if (!any)
+            break;
+    }
+    if (cleared)
+    {
+        std::fprintf(stderr, "[DEMO] %u particle systems of destroyed effects cleared\n", cleared);
+        std::fflush(stderr);
+    }
+}
 
 // The OPENBF2_SEEK_TEST driver. Each step starts once the previous seek has ended: a positive value
 // seeks to that many seconds, a negative one waits until playback reaches minus that many seconds.
@@ -2434,6 +2476,7 @@ void GameClient::restartDemo()
     destroyAllPlayers();
     g_bfSound->engine()->stopAllSamples();
     gameLogic->restartDemoPlayback();
+    clearDetachedParticles();                            // [CHOSEN]
     m_connection->m_gameEventManager->reset();
     m_connection->m_ghostManager->reset();
     m_demoRecorder->restartPlayback();
@@ -2561,6 +2604,7 @@ bool GameClient::rewindDemoForSeek()
     destroyAllPlayers();
     g_bfSound->engine()->stopAllSamples();
     gameLogic->restartDemoPlayback();
+    clearDetachedParticles();                            // [CHOSEN]
     m_connection->m_gameEventManager->reset();
     m_connection->m_ghostManager->reset();
     if (recorder->rewindPlayback())
@@ -2647,6 +2691,7 @@ bool GameClient::restoreDemoCheckpointForSeek(const DemoCheckpoint& checkpoint)
     const unsigned int ghosts = applyDemoCheckpointGhosts(checkpoint, ghostsFailed);
     const unsigned int bodies = restartDemoCheckpointDeaths(checkpoint);
     const unsigned int teams = restoreDemoCheckpointTeams(checkpoint);
+    clearDetachedParticles();                            // [CHOSEN] the reset's and the removed objects'
     m_connection->m_gameEventManager->m_nextRecvBlockIndex = checkpoint.nextRecvBlockIndex;
 
     const double skipStart = g_system->getWallClockTime();
