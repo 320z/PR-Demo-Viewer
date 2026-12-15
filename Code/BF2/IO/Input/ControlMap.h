@@ -186,6 +186,13 @@ public:
     // _ZN4dice3hfe2io10ControlMap6createEjPNS0_5IBaseE.
     static IBase* create(unsigned int iid, IBase* outer);
 
+    // [CHOSEN, not recovered] OpenBF2's demo viewer (Game/DemoRecorder/DemoViewerKeys.cpp): one of a
+    // trigger's two inputs replaced by a key (type 3, code its InputDeviceKeys), a mouse button (type 2,
+    // code its InputDeviceButtons) or nothing (type 0). The threshold is the primary's when it has an
+    // input, else newThreshold.
+    void  replaceTriggerInput(int triggerId, bool alternate, int type, InputDeviceFlags device, int code,
+                              float newThreshold);
+
 private:
     friend struct ControlMapFixture;
     // ControlSettings reads mappings to build binding descriptions.

@@ -35,6 +35,9 @@ namespace PRDemoViewer
 
         // The folder's name ("0003"), which PR never changes.
         public string Key => Path.GetFileName(folder);
+
+        // Its controls (the keys, the mouse's sensitivity), when the player changed any in PR.
+        public string ControlsFile => Path.Combine(folder, "Controls.con");
         public string Name { get; }
         public override string ToString() => Name;
 
@@ -62,8 +65,9 @@ namespace PRDemoViewer
         }
 
         // Writes the profile the game will load: the graphics and sound of this PR profile, or, without
-        // one, high sound quality (the game's own default is low).
-        public static void Write(Profile source, string target)
+        // one, high sound quality (the game's own default is low). controls: its controls too, else PR's
+        // defaults (the game falls back on them without the file).
+        public static void Write(Profile source, string target, bool controls)
         {
             Directory.CreateDirectory(target);
             WriteIfMissing(Path.Combine(target, "Profile.con"),
@@ -76,6 +80,12 @@ namespace PRDemoViewer
                     WriteIfMissing(Path.Combine(target, name),
                                    "AudioSettings.setProvider \"software\"\r\nAudioSettings.setSoundQuality \"High\"\r\n");
             }
+            string ownControls = source == null ? null : Path.Combine(source.folder, "Controls.con");
+            string gameControls = Path.Combine(target, "Controls.con");
+            if (controls && ownControls != null && File.Exists(ownControls))
+                File.WriteAllText(gameControls, File.ReadAllText(ownControls));
+            else if (File.Exists(gameControls))
+                File.Delete(gameControls);
         }
 
         static void WriteIfMissing(string path, string text)

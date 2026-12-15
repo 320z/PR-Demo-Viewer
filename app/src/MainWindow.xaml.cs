@@ -88,6 +88,7 @@ namespace PRDemoViewer
             SettingsItem.Header = Texts.Settings;
             LanguageItem.Header = Texts.Language;
             foreach (MenuItem item in LanguageItem.Items) item.IsChecked = item.Tag == Texts.Current;
+            KeysItem.Header = Texts.KeysItem;
             FolderItem.Header = Texts.ChangeFolder;
             UpdatesItem.Header = Texts.LookForUpdates;
             UpdatesItem.IsChecked = LooksForUpdates;
@@ -199,6 +200,13 @@ namespace PRDemoViewer
         }
 
         void OnLogs(object sender, RoutedEventArgs e) => Process.Start("explorer.exe", "\"" + data + "\"");
+
+        // The viewer's keys, and whether the game takes the PR profile's own controls (mouse, Q, Tab...).
+        string KeysFile => Path.Combine(data, "keys.txt");
+        bool ProfileControls => Setting("profilecontrols") == "on";
+
+        void OnKeys(object sender, RoutedEventArgs e) =>
+            new KeysWindow(KeysFile, (Profile)Profiles.SelectedItem, ProfileControls, on => Save("profilecontrols", on ? "on" : "off")) { Owner = this }.ShowDialog();
 
         // settings.txt holds one key=value per line.
         string SettingsFile => Path.Combine(data, "settings.txt");
@@ -417,7 +425,7 @@ namespace PRDemoViewer
             if (row == null || !WatchButton.IsEnabled) return;
             try
             {
-                game = Game.Open(row.Demo, pr, data, (Profile)Profiles.SelectedItem);
+                game = Game.Open(row.Demo, pr, data, (Profile)Profiles.SelectedItem, KeysFile, ProfileControls);
             }
             catch (GameException error)
             {

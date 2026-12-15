@@ -15,6 +15,7 @@
 
 #include "DemoViewerHudFiles.h"
 
+#include "DemoViewerFont.h"
 #include "../Game/DemoProgressBarLayout.h"
 
 #include <algorithm>
@@ -39,7 +40,6 @@ using demoBar::Rect;
 
 const char textureFolder[] = "Menu/HUD/Texture/Ingame/DemoProgress/";
 const char textureName[] = "Ingame/DemoProgress/";    // the HUD's texture names start under HUD/Texture/
-const char font[] = "Fonts/commRoseFontLocalBold_9.dif";
 // setTextNodeStyle's alignment.
 enum Align { Centre = 0, Right = 1, Left = 2 };
 
@@ -569,7 +569,7 @@ public:
     {
         line(format("hudBuilder.createTextNode\t\t%s %s %d %d %d %d", parent.c_str(), name.c_str(),
                     rect.x, rect.y, rect.w, rect.h));
-        line(format("hudBuilder.setTextNodeStyle\t\t%s %d", font, static_cast<int>(align)));
+        line(format("hudBuilder.setTextNodeStyle\t\t%s %d", demoViewerFontName(), static_cast<int>(align)));
         if (!variable.empty())
             line("hudBuilder.setTextNodeStringVariable\t" + variable);
         else
@@ -867,7 +867,7 @@ std::string demoProgressScript()
     const Rect rangeHandle = { bar.tagRangeTrack.x, bar.tagRangeBox.y + (buttonH - fovHandleH) / 2, fovHandleW,
                                fovHandleH };
     s.picture("DemoTagRange", "DemoBarTagRangeBack", bar.tagRangeBox, "bar_solid.dds", "0.10 0.11 0.12 0.85");
-    s.text("DemoTagRange", "DemoBarTagRangeLabel", bar.tagRangeLabel, Left, "Distance");
+    s.text("DemoTagRange", "DemoBarTagRangeLabel", bar.tagRangeLabel, Left, none, "DemoTagRangeLabelString");
     s.picture("DemoTagRange", "DemoBarTagRangeTrack", bar.tagRangeTrack, "bar_solid.dds", "0.42 0.44 0.42 0.95");
     s.picture("DemoTagRange", "DemoBarTagRangeHandle", rangeHandle, "bar_solid.dds", light1, none,
               "DemoTagRangeX");
@@ -914,6 +914,9 @@ std::string demoProgressScript()
         s.text("DemoMarkerInfo", format("DemoBarInfoRight%d", i), right, Left, none,
                format("DemoMarkerLine%dRight", i));
     }
+    s.line("");
+    s.line("rem The controls' names and descriptions, over the rest (Code/BF2/Menu/DemoTipNode.h).");
+    s.split("DemoProgressTips", "DemoRecInterfaceShow");
     s.line("");
     return s.contents();
 }
@@ -970,6 +973,21 @@ std::vector<DemoViewerHudFile> demoViewerHudFiles()
         { "bar_tip.dds", tipImage() },
     };
     std::vector<DemoViewerHudFile> files;
+    // The font first: the script names the one there is.
+    DemoViewerFont font;
+    if (makeDemoViewerFont(&font)) {
+        Image letters(font.height, std::vector<Pixel>(font.width));
+        for (int y = 0; y < font.height; ++y)
+            for (int x = 0; x < font.width; ++x) {
+                const Pixel pixel = { 255, 255, 255, font.alpha[static_cast<std::size_t>(y) * font.width + x] };
+                letters[y][x] = pixel;
+            }
+        const std::string name = demoViewerFontName();
+        DemoViewerHudFile metrics = { name, font.metrics };
+        DemoViewerHudFile texture = { name.substr(0, name.find_last_of('.')) + ".dds", dds(letters) };
+        files.push_back(metrics);
+        files.push_back(texture);
+    }
     DemoViewerHudFile script = { demoProgressScriptName, demoProgressScript() };
     files.push_back(script);
     for (std::size_t i = 0; i < sizeof(textures) / sizeof(textures[0]); ++i) {

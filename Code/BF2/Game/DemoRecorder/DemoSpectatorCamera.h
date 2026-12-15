@@ -180,13 +180,15 @@ public:
     float  m_followShiftX;
     float  m_followShiftZ;
 
-    // [CHOSEN, not recovered] OpenBF2 addition: in the free camera, Space (the next-player key)
+    // [CHOSEN, not recovered] OpenBF2 addition: in the free camera, the next-player key (Space)
     // follows the player in the middle of the view, or near it, in third person: the nearer he is, the
     // further off the middle he may be (the focus... constants). With nobody there it takes the next
     // player as before. The follow view starts on the camera's side of that player, and the camera flies
     // there from where it was: m_focusFrom eased into the follow view over m_focusSeconds of wall-clock
-    // time.
+    // time. The player-in-view key does the same from any view; following a player, it takes another.
     bool focusPlayerInView();
+    void goToMode(Mode mode);                    // [CHOSEN, not recovered] the keys of the views
+    void recenterFollowView();                   // [CHOSEN, not recovered] the recentre key
     void applyFocusTransition(double now);
     bool   m_focusActive;
     double m_focusStart;
@@ -265,7 +267,6 @@ public:
     Mat4  m_lockAxes;                                 // the axes, eased
     float m_lockPoint[3];                             // in the lock's axes, from its origin
     float m_lockPointEased[3];
-    bool  m_lockKeyLatch;
     Mat4  m_lockSourceFrame;                          // the followed thing's own axes, last seen alive
     bool  m_lockTilt;
     bool  m_lockAims;                                 // the axes are an aim's, not a vehicle's
@@ -293,14 +294,14 @@ extern DemoViewFrameHook demoViewFrameHook;
 bool demoCameraRollMode();
 void setDemoCameraRollMode(bool on);
 // [CHOSEN, not recovered] The third-person view locked to what it follows: demo.toggleCameraLock, the
-// use key (E) in that view and the progress bar's button switch it.
+// lock key (E by default, DemoViewerKeys.h) in that view and the progress bar's button switch it.
 bool demoCameraLock();
 // [CHOSEN, not recovered] How the view gets to the player it changes to (demoBar::Flight): 0, off, a cut,
 // as at the start; 1, a jump over what stands between; 2, straight there; 3, up over the map and down
 // again, as the GTA games change characters. demo.setPlayerFlight and the progress bar's box set it.
 int  demoPlayerFlight();
 void setDemoPlayerFlight(int flight);
-// [CHOSEN, not recovered] The arrow keys held now: wider, 1 widens the field of view and -1 narrows it;
+// [CHOSEN, not recovered] The field-of-view and distance keys held now (the arrows by default): wider, 1 widens the field of view and -1 narrows it;
 // nearer, 1 takes the third-person view nearer and -1 farther. The keys are read with the simulation's
 // ticks; the two move with each drawn view, picking up speed and losing it again (easeHeldKeys).
 void holdDemoViewKeys(int wider, int nearer);

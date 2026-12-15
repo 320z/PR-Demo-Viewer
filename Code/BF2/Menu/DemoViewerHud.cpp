@@ -9,6 +9,7 @@
 //     drawings, since the viewer shows the pointer there, and the viewer's actions on four buttons;
 //   - the list of players at the right with the demo controls: a node of OpenBF2's own
 //     (DemoPlayerListNode.h), which no HUD script can make;
+//   - what the bar's controls are called and do, under the pointer: another (DemoTipNode.h);
 //   - the players' names and the health bars over the world: another such node (DemoPlayerTagsNode.h),
 //     before all the rest of the HUD;
 //   - the scoreboard (Tab, HudElementsScoreboard.con): its help line says what a click does in a demo;
@@ -28,6 +29,7 @@
 #if !DEDICATED
 
 #include "DemoPlayerTagsNode.h"
+#include "DemoViewerFont.h"
 #include "DemoViewerHudFiles.h"
 #include "Ref2System.h"
 #include "../Game/DemoProgressBarLayout.h"
@@ -140,14 +142,15 @@ const char scoreboardHelp[] = "ActivateMouseHelpText";
 void changeScoreboard(Bf2HudBuilder& builder, meme::System& system)
 {
     // AND joins the line's own condition, as in hideInCinematicView below.
-    if (!system.findNamedObject(scoreboardParent) || !objectNamed<meme::Bf2TextNode>(system, scoreboardHelp)
+    if (!system.findNamedObject(scoreboardParent)
+        || !objectNamed<meme::Bf2TextNode>(system, std::string(scoreboardHelp) + "TextNode")
         || !system.findNamedObject((std::string(scoreboardHelp) + "CullNode").c_str()))
         return;
     builder.setActiveObject(scoreboardParent, scoreboardHelp);
     builder.setNodeLogicShowVariable("AND", "DemoShow", 0);
     builder.createTextNode(scoreboardParent, "DemoScoreboardHelpText", 10, 542, 780, 18);
-    builder.setTextNodeStyle("Fonts/hudFontLocalBold_9.dif", 0);
-    builder.setTextNodeString("Click a name to follow that player");
+    builder.setTextNodeStyle(demoViewerFontName(), 0);
+    builder.setTextNodeStringVariable("DemoScoreboardHelpString");
     builder.setNodeColor(0.784f, 0.784f, 0.784f, 1.0f);
     builder.setNodeShowVariable("DemoShow");
     // The Manage page has the packet loss there.
@@ -340,9 +343,11 @@ void addDemoViewerHudContent(Bf2HudBuilder& builder, menu::Ref2System& system, c
     if (!system.findNamedObject("DemoProgress"))
         return;
     changeDemoControls(builder, system);
-    // A part of the bar's controls that HUD script has no words for.
+    // The parts of the bar that HUD script has no words for.
     const demoBar::Rect list = demoBar::layoutFor(demoBar::builtExtra()).playerList;
     builder.createDemoPlayerListNode("DemoProgressControls", "DemoPlayerList", list.x, list.y, list.w, list.h);
+    builder.createDemoTipNode("DemoProgressTips", "DemoTip", demoBar::tipLayer.x, demoBar::tipLayer.y,
+                              demoBar::tipLayer.w, demoBar::tipLayer.h);
     addPlayerTags(system);
     changeScoreboard(builder, system);
     hideInCinematicView(builder, system, hudScript);

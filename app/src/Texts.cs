@@ -168,5 +168,142 @@ namespace PRDemoViewer
             "O PR Demo Viewer foi removido. Estas pastas têm arquivos que não são dele, ou que estão em uso, e foram mantidas:\n" + folders,
             "PR Demo Viewer se ha quitado. Estas carpetas tienen archivos que no son suyos, o que están en uso, y se conservaron:\n" + folders,
             "Программа PR Demo Viewer удалена. В этих папках есть чужие или занятые файлы, поэтому они сохранены:\n" + folders);
+
+        // ---- the viewer's shortcuts (Keys.cs, KeysWindow.cs) ----
+        public static string KeysItem => T("Viewer shortcuts...", "Atalhos do visualizador...", "Atajos del visor...", "Горячие клавиши просмотра...");
+        public static string KeysTitle => T("Viewer shortcuts", "Atalhos do visualizador", "Atajos del visor", "Горячие клавиши просмотра");
+        public static string KeysSearch => T("Search", "Pesquisar", "Buscar", "Поиск");
+        public static string KeysNothing => T("Nothing found.", "Nada encontrado.", "No se encontró nada.", "Ничего не найдено.");
+        public static string KeysAction => T("Action", "Ação", "Acción", "Действие");
+        public static string KeysFirst => T("Primary", "Principal", "Principal", "Основная");
+        public static string KeysSecond => T("Secondary", "Secundário", "Secundario", "Дополнительная");
+        public static string KeysPress => T("Press the shortcut... (Esc clears)", "Aperte o atalho... (Esc limpa)",
+            "Pulsa el atajo... (Esc borra)", "Нажмите сочетание... (Esc очищает)");
+        public static string KeysReset => T("Restore default", "Restaurar padrão", "Restablecer", "Вернуть по умолчанию");
+        public static string KeysDefaults => T("Restore all", "Restaurar tudo", "Restablecer todo", "Сбросить всё");
+        public static string KeysClose => T("Close", "Fechar", "Cerrar", "Закрыть");
+        public static string KeysGroup(int group) =>
+            group == 0 ? T("Camera", "Câmera", "Cámara", "Камера")
+            : group == 1 ? T("Movement", "Movimento", "Movimiento", "Движение")
+            : group == 2 ? T("Playback", "Reprodução", "Reproducción", "Воспроизведение")
+            : group == 3 ? T("View", "Visão", "Vista", "Вид") : T("Game", "Jogo", "Juego", "Игра");
+        public static string KeysGameNote => T(
+            "The game's own keys: a key or a mouse button alone, without Shift, Ctrl or Alt.",
+            "Teclas do próprio jogo: uma tecla ou um botão do mouse, sem Shift, Ctrl ou Alt.",
+            "Teclas del propio juego: una tecla o un botón del ratón, sin Shift, Ctrl ni Alt.",
+            "Клавиши самой игры: одна клавиша или кнопка мыши, без Shift, Ctrl и Alt.");
+        public static string KeysGameFromProfile => T(
+            "These come from the selected PR profile. To change them here, turn off the option below.",
+            "Estas vêm do perfil do PR selecionado. Para mudá-las aqui, desligue a opção abaixo.",
+            "Estas vienen del perfil de PR seleccionado. Para cambiarlas aquí, desactiva la opción de abajo.",
+            "Они берутся из выбранного профиля PR. Чтобы изменить их здесь, отключите параметр ниже.");
+        public static string KeysMouseSensitivity => T("Mouse sensitivity", "Sensibilidade do mouse", "Sensibilidad del ratón",
+            "Чувствительность мыши");
+        public static string KeysMouseSensitivityRange => T("As in PR's settings: from 0.05 to 3 (PR's default is 1)",
+            "Como nas configurações do PR: de 0,05 a 3 (o padrão do PR é 1)",
+            "Como en los ajustes de PR: de 0,05 a 3 (el predeterminado de PR es 1)",
+            "Как в настройках PR: от 0,05 до 3 (по умолчанию в PR — 1)");
+        public static string KeysSpeedStep => T("Speed change per press", "Quanto cada aperto muda a velocidade",
+            "Cuánto cambia la velocidad cada pulsación", "Шаг изменения скорости");
+        public static string KeysSpeedStepRange => T("From 0.05x to 5x", "De 0,05x a 5x", "De 0,05x a 5x", "От 0,05x до 5x");
+        public static string KeysProfileControls => T(
+            "Use the mouse sensitivity and the game's own keys of the selected PR profile",
+            "Usar a sensibilidade do mouse e as teclas do próprio jogo do perfil do PR selecionado",
+            "Usar la sensibilidad del ratón y las teclas del propio juego del perfil de PR seleccionado",
+            "Использовать чувствительность мыши и клавиши самой игры из выбранного профиля PR");
+        public static string KeysReserved => T(
+            "The console key (the one left of 1) cannot be used.",
+            "A tecla do console (a que fica à esquerda do 1) não pode ser usada.",
+            "La tecla de la consola (la que está a la izquierda del 1) no se puede usar.",
+            "Клавишу консоли (слева от 1) назначить нельзя.");
+        public static string KeysTwice(string key, string actions) => T(
+            key + " is set for more than one action: " + actions + ".",
+            key + " está em mais de uma ação: " + actions + ".",
+            key + " está en más de una acción: " + actions + ".",
+            key + " назначена нескольким действиям: " + actions + ".");
+        public static string KeysGameToo(string key, string use) => T(
+            key + " also " + use + " (the game's own shortcut).",
+            key + " também " + use + " (atalho do próprio jogo).",
+            key + " también " + use + " (atajo del propio juego).",
+            key + " также " + use + " (горячая клавиша самой игры).");
+        public static string GameKeyConsole => T("opens the console", "abre o console", "abre la consola", "открывает консоль");
+
+        public static string KeyNextCamera => T("Next camera", "Trocar câmera", "Cambiar cámara", "Сменить камеру");
+        public static string KeyFreeCamera => T("Free camera", "Câmera livre", "Cámara libre", "Свободная камера");
+        public static string KeyThirdPerson => T("Third person", "Terceira pessoa", "Tercera persona", "От третьего лица");
+        public static string KeyFirstPerson => T("First person", "Primeira pessoa", "Primera persona", "От первого лица");
+        public static string KeyNextPlayer => T("Next player (free camera: the player in view)", "Próximo jogador (câmera livre: o jogador em vista)",
+            "Siguiente jugador (cámara libre: el jugador a la vista)", "Следующий игрок (свободная камера: игрок в кадре)");
+        public static string KeyPreviousPlayer => T("Previous player", "Jogador anterior", "Jugador anterior", "Предыдущий игрок");
+        public static string KeyPlayerInView => T("Follow the player in view", "Seguir o jogador em vista", "Seguir al jugador a la vista",
+            "Следовать за игроком в кадре");
+        public static string KeyCameraLock => T("Camera lock (third person)", "Travar câmera (terceira pessoa)", "Fijar cámara (tercera persona)",
+            "Закрепить камеру (от третьего лица)");
+        public static string KeyLockPart => T("What the lock follows: next", "Trocar o que a trava acompanha", "Cambiar lo que sigue la cámara fijada",
+            "Сменить, за чем следит камера");
+        public static string KeyRecenter => T("Recenter the view (third person)", "Centralizar a visão (terceira pessoa)",
+            "Centrar la vista (tercera persona)", "Центрировать вид (от третьего лица)");
+        public static string KeySmoothing => T("Camera smoothing: next level", "Suavização da câmera: próximo nível",
+            "Suavizado de la cámara: siguiente nivel", "Сглаживание камеры: следующий уровень");
+        public static string KeyFlight => T("Change of player: next kind", "Troca de jogador: próximo tipo", "Cambio de jugador: siguiente tipo",
+            "Смена игрока: следующий вид");
+        public static string KeyForward => T("Forward (third person: up)", "Frente (terceira pessoa: sobe)", "Adelante (tercera persona: sube)",
+            "Вперёд (от третьего лица: вверх)");
+        public static string KeyBack => T("Back (third person: down)", "Trás (terceira pessoa: desce)", "Atrás (tercera persona: baja)",
+            "Назад (от третьего лица: вниз)");
+        public static string KeyLeft => T("Left", "Esquerda", "Izquierda", "Влево");
+        public static string KeyRight => T("Right", "Direita", "Derecha", "Вправо");
+        public static string KeyUp => T("Up", "Subir", "Subir", "Вверх");
+        public static string KeyDown => T("Down", "Descer", "Bajar", "Вниз");
+        public static string KeySlow => T("Slow", "Devagar", "Lento", "Медленно");
+        public static string KeyFast => T("Fast (or forward pressed twice)", "Rápido (ou Frente apertada duas vezes)",
+            "Rápido (o Adelante pulsada dos veces)", "Быстро (или «Вперёд» дважды)");
+        public static string KeyCloser => T("Third person: closer", "Terceira pessoa: aproximar", "Tercera persona: acercar", "От третьего лица: ближе");
+        public static string KeyFarther => T("Third person: farther", "Terceira pessoa: afastar", "Tercera persona: alejar", "От третьего лица: дальше");
+        public static string KeyPause => T("Pause / play", "Pausar / continuar", "Pausar / continuar", "Пауза / продолжить");
+        public static string KeyBack10 => T("Back 10 seconds", "Voltar 10 segundos", "Retroceder 10 segundos", "Назад на 10 секунд");
+        public static string KeyForward10 => T("Forward 10 seconds", "Avançar 10 segundos", "Avanzar 10 segundos", "Вперёд на 10 секунд");
+        public static string KeyRestart => T("Back to the start", "Voltar ao início", "Volver al inicio", "В начало");
+        public static string KeyFaster => T("Faster", "Aumentar velocidade", "Más rápido", "Быстрее");
+        public static string KeySlower => T("Slower", "Reduzir velocidade", "Más lento", "Медленнее");
+        public static string KeyFovNarrower => T("Narrower field of view", "Diminuir campo de visão", "Reducir campo de visión", "Сузить поле зрения");
+        public static string KeyFovWider => T("Wider field of view", "Aumentar campo de visão", "Ampliar campo de visión", "Расширить поле зрения");
+        public static string KeyFovOriginal => T("Original field of view", "Campo de visão original", "Campo de visión original", "Исходное поле зрения");
+        public static string KeyLessFog => T("Less fog", "Reduzir neblina", "Menos niebla", "Меньше тумана");
+        public static string KeyMoreFog => T("More fog", "Aumentar neblina", "Más niebla", "Больше тумана");
+        public static string KeyWalls => T("Players through walls", "Jogadores através das paredes", "Jugadores a través de las paredes", "Игроки сквозь стены");
+        public static string KeyNames => T("Players' names", "Nomes dos jogadores", "Nombres de los jugadores", "Имена игроков");
+        public static string KeyHealth => T("Health bars", "Barras de vida", "Barras de vida", "Полоски здоровья");
+        public static string KeyTagsNearer => T("Names and health bars: nearer only", "Nomes e vida: mais perto",
+            "Nombres y vida: más cerca", "Имена и здоровье: ближе");
+        public static string KeyTagsFarther => T("Names and health bars: farther too", "Nomes e vida: mais longe",
+            "Nombres y vida: más lejos", "Имена и здоровье: дальше");
+        public static string KeySightLine => T("Line of sight", "Linha de visão", "Línea de visión", "Линия взгляда");
+        public static string KeyRoll => T("Camera tilt", "Inclinação da câmera", "Inclinación de la cámara", "Наклон камеры");
+        public static string KeyCinema => T("Cinematic view", "Visão cinemática", "Vista cinemática", "Кинематографический вид");
+        public static string KeyBar => T("Bar, demo controls and list of players", "Barra, controles da demo e lista de jogadores",
+            "Barra, controles de la demo y lista de jugadores", "Панель, управление демо и список игроков");
+        public static string KeyScoreboard => T("Scoreboard (hold)", "Placar (segurar)", "Tabla de puntuación (mantener)",
+            "Таблица счёта (удерживать)");
+        public static string KeyBigMap => T("Big map", "Mapa grande", "Mapa grande", "Большая карта");
+        public static string KeyMapZoom => T("Minimap zoom", "Zoom do minimapa", "Zoom del minimapa", "Масштаб миникарты");
+
+        public static string KeySpace => T("Space", "Espaço", "Espacio", "Пробел");
+        public static string KeyArrowUp => T("up arrow", "seta para cima", "flecha arriba", "стрелка вверх");
+        public static string KeyArrowDown => T("down arrow", "seta para baixo", "flecha abajo", "стрелка вниз");
+        public static string KeyArrowLeft => T("left arrow", "seta para a esquerda", "flecha izquierda", "стрелка влево");
+        public static string KeyArrowRight => T("right arrow", "seta para a direita", "flecha derecha", "стрелка вправо");
+        public static string KeyLeftShift => T("Left Shift", "Shift esquerdo", "Shift izquierdo", "левый Shift");
+        public static string KeyRightShift => T("Right Shift", "Shift direito", "Shift derecho", "правый Shift");
+        public static string KeyLeftCtrl => T("Left Ctrl", "Ctrl esquerdo", "Ctrl izquierdo", "левый Ctrl");
+        public static string KeyRightCtrl => T("Right Ctrl", "Ctrl direito", "Ctrl derecho", "правый Ctrl");
+        public static string KeyLeftAlt => T("Left Alt", "Alt esquerdo", "Alt izquierdo", "левый Alt");
+        public static string KeyRightAlt => T("Right Alt", "Alt direito", "Alt derecho", "правый Alt");
+        public static string MouseLeft => T("left mouse button", "botão esquerdo do mouse", "botón izquierdo del ratón", "левая кнопка мыши");
+        public static string MouseRight => T("right mouse button", "botão direito do mouse", "botón derecho del ratón", "правая кнопка мыши");
+        public static string MouseMiddle => T("middle mouse button", "botão do meio do mouse", "botón central del ratón", "средняя кнопка мыши");
+        public static string MouseButton => T("mouse button", "botão do mouse", "botón del ratón", "кнопка мыши");
+        public static string WheelUp => T("mouse wheel up", "roda do mouse para cima", "rueda del ratón arriba", "колёсико мыши вверх");
+        public static string WheelDown => T("mouse wheel down", "roda do mouse para baixo", "rueda del ratón abajo", "колёсико мыши вниз");
     }
 }

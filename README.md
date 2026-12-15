@@ -17,7 +17,8 @@ Windows, without opening the game itself.
 - From one player to the next with a cut, a jump, straight there, or up over the map as in GTA.
 - Field of view slider, fog levels, the followed player's line of sight, and players shown through walls.
 - Everybody's names and health bars over the players and the vehicles, up to the distance you choose.
-- English, Portuguese, Spanish and Russian.
+- The bar's buttons say what they are called under the pointer, and what they do after two seconds there.
+- English, Portuguese, Spanish and Russian, in the window and on the progress bar.
 
 It only plays demos: the game in it cannot join or host a server.
 
@@ -63,23 +64,36 @@ opening another demo, which starts them again.
 
 ## Controls
 
+These are the default shortcuts. **Settings > Viewer shortcuts** changes them: each action has a primary
+and a secondary shortcut, a key, a mouse button or a turn of the mouse wheel, with or without Shift, Ctrl
+and Alt (Shift + Space and Space are two different shortcuts there). It also has shortcuts for the bar's
+other buttons, sets how much each press of faster or slower changes the speed, and changes the game's
+own keys a demo uses (Q, Tab, M and N: a key or a mouse button, without Shift, Ctrl or Alt) and the
+mouse sensitivity, or takes these from the selected PR profile.
+
 | Input | Action |
 | --- | --- |
 | Q | Progress bar's buttons, demo controls and the list of players: click a name to follow that player, drag it to change the order |
+| 1, 2, 3 | Free camera, third person, first person |
+| Right mouse button | Next camera: free, third person, first person |
 | Space, Shift + Space | Next and previous player in that list; from the free camera, the player you are looking at |
 | P | Pause and play |
-| Right mouse button | Next camera: free, third person, first person |
-| Mouse, W/A/S/D, crouch/prone keys | Free camera: turn, fly, down and up (Shift is slow, sprint is fast) |
+| Left and right arrow keys | 10 seconds back and forward |
+| - and = | Slower and faster, 0.25x a press |
+| Home | Back to the start |
+| Mouse, W/A/S/D, Left Ctrl/Z | Free camera: turn, fly, down and up (Shift is slow, W twice is fast) |
 | Mouse, mouse wheel | Third person: angle and distance |
 | W/S, A/D | Third person: move the camera up and down, and sideways |
-| E | Third person: lock the camera to the vehicle, the turret or the soldier's aim; the roll button in the bar keeps the horizon level |
+| C | Third person: center the camera again |
+| E, Shift + E | Third person: lock the camera to the vehicle, the turret or the soldier's aim, and change which of them; the roll button in the bar keeps the horizon level |
 | Up and down arrow keys | Third person: nearer and farther |
-| Left and right arrow keys | Field of view: narrower and wider |
+| Comma and period | Field of view: narrower and wider; the key after the period puts the original back |
+| F, Shift + F | Less and more fog |
 | X | Players through walls |
 | V | Players' names |
 | H | Health bars over the players and the vehicles |
 | Tab (hold) | Scoreboard: click a name to follow that player |
-| Map keys | As in the game |
+| M, N | Big map, minimap zoom |
 
 [docs/demo-viewer.md](docs/demo-viewer.md) describes everything the viewer adds to the engine.
 

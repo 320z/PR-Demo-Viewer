@@ -364,11 +364,11 @@ private:
     // DemoCamLock: the third-person view turns with what it follows (its button is marked).
     bool m_demoCamLock;
     // DemoLockPart%iName, the names of the parts the lock can hold to for the followed player as he is now
-    // (demoBar::lockPartNames); DemoLockPart%iSel, the part i is the chosen one; DemoLockPart%iGone, his
+    // (Menu/DemoViewerTexts.h); DemoLockPart%iSel, the part i is the chosen one; DemoLockPart%iGone, his
     // vehicle has none; DemoLockPartString and DemoLockPartGone, the chosen one's; DemoLockPartMenuShow.
     enum { demoLockParts = demoBar::lockPartCount };
-    const char* m_demoLockPartName[demoLockParts];       // the table's own, never freed
-    const char* m_demoLockPartString;
+    const wchar_t* m_demoLockPartName[demoLockParts];    // the table's own, never freed
+    const wchar_t* m_demoLockPartString;
     bool m_demoLockPartSel[demoLockParts];
     bool m_demoLockPartGone[demoLockParts];
     bool m_demoLockPartNowGone;
@@ -393,21 +393,20 @@ private:
     bool m_demoFovHeld;
     bool m_demoFovPressed;
     // The same for how far from the camera the names and the health bars show: DemoTagRangeX,
-    // DemoTagRangeString and DemoTagRangeShow, its strip is there.
+    // DemoTagRangeString and DemoTagRangeShow, its strip is there. DemoTagRangeLabelString is its name and
+    // DemoScoreboardHelpString the scoreboard's line about a click: the table's own, never freed.
     int m_demoTagRangeX;
-    const char* m_demoTagRangeString;
+    const wchar_t* m_demoTagRangeString;
+    const wchar_t* m_demoTagRangeLabelString;
+    const wchar_t* m_demoScoreboardHelpString;
     bool m_demoTagRangeShow;
     bool m_demoTagRangeHeld;
     bool m_demoTagRangePressed;
     void updateDemoTagRange(bool controlsOpen);
-    // The viewer's own keys, with the bar open or closed: the left and right arrows move the field of
-    // view too, the up and down ones the third-person view nearer and farther (holdDemoViewKeys), P
-    // pauses and plays, X shows the players through walls, V their names and H the health bars. Those four
-    // are down.
-    bool m_demoPauseKey;
-    bool m_demoWallsKey;
-    bool m_demoNamesKey;
-    bool m_demoHealthKey;
+    // The viewer's own keys (DemoRecorder/DemoViewerKeys.h), with the bar open or closed: by default the
+    // left and right arrows move the field of view too, the up and down ones the third-person view nearer
+    // and farther (holdDemoViewKeys), P pauses and plays, X shows the players through walls, V their names
+    // and H the health bars; the player may give keys to the bar's other buttons too.
     void updateDemoKeys(IGameClient* client);
     void updateDemoFov(bool controlsOpen);
     // [CHOSEN, not recovered] The view tools: DemoFog%iSel, fog level i is the chosen one;
@@ -447,6 +446,13 @@ public:
     // The tick a click on the bar seeks to for the markers under the pointer (5 s before the first
     // of them), or -1 when the pointer is over no marker.
     int demoMarkerSeekTick() const { return m_demoMarkerSeekTick; }
+    // What of the bar is there, for the names of its controls (Menu/DemoTipNode.h). A seek takes the
+    // tickets away.
+    bool demoBarOpen() const { return m_state.DemoRecInterfaceShow && m_demoTicketsShow; }
+    bool demoPlaying() const { return m_demoPlayingShow; }
+    bool demoLockPartMenuOpen() const { return m_demoLockPartMenuShow; }
+    bool demoFlightMenuOpen() const { return m_demoFlightMenuShow; }
+    bool demoTagRangeOpen() const { return m_demoTagRangeShow; }
 
 private:
     bool  m_demoFlagShow[demoFlagSlots];

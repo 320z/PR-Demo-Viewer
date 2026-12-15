@@ -5,6 +5,7 @@
 #include "DemoRecorder.h"
 #include "DemoPlayerOrder.h"              // [CHOSEN, not recovered] the order of the players
 #include "DemoViewerOverlay.h"            // [CHOSEN, not recovered] players shown through walls
+#include "DemoViewerKeys.h"               // [CHOSEN, not recovered] the viewer's own keys
 #include "../DemoProgressBarLayout.h"     // [CHOSEN, not recovered] the fov slider's range
 #include "../IGame.h"
 #include "../SingletonServer.h"
@@ -54,9 +55,6 @@ float* g_mouseWheelFactor  = Vars::getFloat("demo-cam-mouse-wheel-scale", 0.85f)
 int*   g_360capture        = Vars::getInt("demo-cam-360-capture", 0);
 float* g_360captureAngle   = Vars::getFloat("demo-cam-360-capture-move", 0.0f);
 
-// Simulation rates, in percent, for weapon keys 1..9. [INFERRED] constness.
-const int g_slomoRatios[9] = { 0, 100, 5, 25, 50, 75, 150, 300, 1000 };
-
 // [CHOSEN, not recovered] A living player in a vehicle other than his own soldier and his free
 // camera: the vehicles whose camera has a cockpit view.
 inline bool inCockpitVehicle(world::IPlayer* player)
@@ -70,6 +68,12 @@ inline bool inCockpitVehicle(world::IPlayer* player)
 inline float mappedInput(const io::PlayerInput& input, io::PlayerInputMap index)
 {
     return ((input.mappingFlags >> index) & 1ull) ? input.inputs[index] : 0.0f;
+}
+
+// [CHOSEN, not recovered] Two of the viewer's keys as one axis, as the control map's key pairs are.
+inline float demoKeyAxis(DemoKey positive, DemoKey negative)
+{
+    return (demoKeyHeld(positive) ? 1.0f : 0.0f) - (demoKeyHeld(negative) ? 1.0f : 0.0f);
 }
 
 // As shipped, a NaN takes the lower bound.
@@ -862,7 +866,6 @@ DemoSpectatorCamera::DemoSpectatorCamera(DemoRecorder* recorder)
     m_lockAimEased     = 0.0f;
     for (int i = 0; i < 3; ++i)
         m_lockPoint[i] = m_lockPointEased[i] = 0.0f;
-    m_lockKeyLatch     = false;
 }
 
 // [CHOSEN, not recovered] OpenBF2 additions for demo seeking: see the header. The free camera is
@@ -1009,15 +1012,27 @@ void DemoSpectatorCamera::handlePlayerInput(const io::PlayerInput& input, float 
         return;
     }
 
-    if (checkSingleKey(input, io::PIAltFire, m_keyLatches[0]))
+    // [CHOSEN, not recovered] The viewer's own keys (DemoViewerKeys.h) in place of the alternate fire,
+    // action, sprint, use and weapon keys of the player's control map (as shipped the weapon keys set the
+    // simulation rates 0, 100, 5, 25, 50, 75, 150, 300 and 1000 %); the reload key stays.
+    if (demoKeyPressed(DemoKey_NextCamera))
         nextCamera();
-    if (checkSingleKey(input, io::PIAction, m_keyLatches[1]))
-    {
-        if (mappedInput(input, io::PISprint) != 0.0f)
-            previousPlayer();
-        else if (m_mode != Mode_FreeCamera || !focusPlayerInView())   // [CHOSEN, not recovered]
-            nextPlayer();
-    }
+    if (demoKeyPressed(DemoKey_FreeCamera))
+        goToMode(Mode_FreeCamera);
+    if (demoKeyPressed(DemoKey_ThirdPerson))
+        goToMode(Mode_FollowPlayer);
+    if (demoKeyPressed(DemoKey_FirstPerson))
+        goToMode(Mode_FirstPerson);
+    const bool previous = demoKeyPressed(DemoKey_PreviousPlayer);
+    const bool next = demoKeyPressed(DemoKey_NextPlayer);
+    if (previous)
+        previousPlayer();
+    else if (next && (m_mode != Mode_FreeCamera || !focusPlayerInView()))
+        nextPlayer();
+    if (demoKeyPressed(DemoKey_PlayerInView))
+        focusPlayerInView();
+    if (demoKeyPressed(DemoKey_Recenter))
+        recenterFollowView();
     if (checkSingleKey(input, io::PIReload, m_keyLatches[2]))
     {
         if (m_recordStream)
@@ -1026,15 +1041,9 @@ void DemoSpectatorCamera::handlePlayerInput(const io::PlayerInput& input, float 
                                      io::Console::ignoredString_,
                                      false, false, false, false, false);
     }
-    // [CHOSEN, not recovered] the use key locks the third-person view to what it follows
-    if (checkSingleKey(input, io::PIUse, m_lockKeyLatch) && m_mode == Mode_FollowPlayer)
+    // [CHOSEN, not recovered] the lock key locks the third-person view to what it follows
+    if (demoKeyPressed(DemoKey_CameraLock) && m_mode == Mode_FollowPlayer)
         setDemoCameraLock(!demoCameraLock());
-    for (int i = 0; i < 9; ++i)
-    {
-        if (checkSingleKey(input, static_cast<io::PlayerInputMap>(io::PIWeaponSelect1 + i),
-                           m_keyLatches[3 + i]))
-            game->setSimulationRate(g_slomoRatios[i]);
-    }
 
     // [CHOSEN, not recovered] the free camera is driven here (driveFreeCamera), not by
     // FreeCamera::handlePlayerInput as shipped.
@@ -1496,6 +1505,48 @@ void DemoSpectatorCamera::nextMode()
     setMode(Mode_FreeCamera);
 }
 
+// [CHOSEN, not recovered] The keys of the views: straight to one of them, the way nextMode gets there.
+// Without a player to follow the view stays free.
+void DemoSpectatorCamera::goToMode(Mode mode)
+{
+    if (mode == m_mode)
+        return;
+    if (mode == Mode_FreeCamera)
+    {
+        setMode(Mode_FreeCamera);
+        return;
+    }
+    if (m_mode == Mode_FreeCamera)
+    {
+        nextMode();
+        if (m_mode == Mode_FreeCamera)
+            return;
+    }
+    if (mode == Mode_FollowPlayer)
+        setMode(Mode_FollowPlayer);
+    else if (getCurrentPlayer())
+        setMode(Mode_FirstPerson);
+}
+
+// [CHOSEN, not recovered] The recentre key: the third-person view back over what it follows, undoing
+// what the movement keys moved it by; locked, where the lock starts it.
+void DemoSpectatorCamera::recenterFollowView()
+{
+    m_followShiftX = m_followHeight = m_followShiftZ = 0.0f;
+    world::IPlayer* const player = getCurrentPlayer();
+    if (!s_cameraLock || !m_lockApplied || !player || !player->getVehicle())
+        return;
+    if (demoLockPart() != demoBar::LockPart_Auto)
+    {
+        m_lockPoint[0] = m_lockPoint[1] = m_lockPoint[2] = 0.0f;
+        return;
+    }
+    const Vec3& position = world::getRootParent(player->getVehicle())->getAbsolutePosition();
+    const float centre[3] = { position.x - m_lockFrame.m[12], position.y - m_lockFrame.m[13],
+                              position.z - m_lockFrame.m[14] };
+    toAxes(m_lockFrame, centre, m_lockPoint);
+}
+
 // [CHOSEN, not recovered] OpenBF2 addition: the view from the followed player's own camera, the
 // one that player saw; without one, the third-person follow view.
 void DemoSpectatorCamera::updateFirstPersonMatrix()
@@ -1636,10 +1687,10 @@ void DemoSpectatorCamera::handleFollowInput(const io::PlayerInput& input, float 
 
     const float lookY    = mappedInput(input, io::PIMouseLookY);
     const float lookX    = mappedInput(input, io::PIMouseLookX);
-    const float throttle = mappedInput(input, io::PIThrottle);
-    const float up       = mappedInput(input, io::PILie);
-    const float down     = mappedInput(input, io::PICrouch);
-    const float sprint   = mappedInput(input, io::PISprint);
+    const float throttle = demoKeyAxis(DemoKey_Forward, DemoKey_Back);
+    const float up       = demoKeyHeld(DemoKey_Up) ? 1.0f : 0.0f;
+    const float down     = demoKeyHeld(DemoKey_Down) ? 1.0f : 0.0f;
+    const float sprint   = demoKeyHeld(DemoKey_Slow) ? 1.0f : 0.0f;
 
     m_pitch = lookY * lookStep * *g_freeCamSpeed + m_pitch;
     m_yaw   = lookX * lookStep * *g_freeCamSpeed + m_yaw;
@@ -1648,7 +1699,7 @@ void DemoSpectatorCamera::handleFollowInput(const io::PlayerInput& input, float 
     // mouse wheel alone sets its distance. As shipped W/S set the distance too.
     const float step = (0.2f + 0.6f * m_followDistance) * *g_offsetSpeed
                      * (1.0f - sprint * *g_offsetSlowFactor) * deltaTime;
-    const float side = mappedInput(input, io::PIYaw);
+    const float side = demoKeyAxis(DemoKey_Right, DemoKey_Left);
     const float lift = clampFloat(throttle + up - down, -1.0f, 1.0f);
     float across[3];
     for (int i = 0; i < 3; ++i)
@@ -1669,9 +1720,11 @@ void DemoSpectatorCamera::handleFollowInput(const io::PlayerInput& input, float 
 
     m_pitch = clampFloat(m_pitch, -89.0f, 89.0f);
 
-    if (mappedInput(input, io::PINextItem) != 0.0f)
+    // [CHOSEN, not recovered] the wheel's binds of the nearer and farther keys (the keys' own, held,
+    // move it smoothly: holdDemoViewKeys)
+    if (demoKeyTurned(DemoKey_Closer))
         m_followDistance = *g_mouseWheelFactor * m_followDistance;
-    else if (mappedInput(input, io::PIPrevItem) != 0.0f)
+    else if (demoKeyTurned(DemoKey_Farther))
         m_followDistance = m_followDistance / *g_mouseWheelFactor;
 
     m_followDistance = clampFloat(m_followDistance, *g_offsetMinDistance, 1000.0f);
@@ -2048,6 +2101,8 @@ bool DemoSpectatorCamera::focusPlayerInView()
         world::IPlayer* const player = world::playerManager->getPlayerFromId(id);
         if (!player || !player->getIsAlive() || !player->getVehicle())
             continue;
+        if (m_mode != Mode_FreeCamera && id == m_currentPlayerId)     // following him: another one
+            continue;
         world::IObject* const root = world::getRootParent(player->getVehicle());
         const bool onFoot = root == player->getDefaultVehicle();
         Vec3 middle = root->getAbsolutePosition();
@@ -2224,18 +2279,21 @@ void DemoSpectatorCamera::driveFreeCamera(const io::PlayerInput& input, float de
     const bool rollMode = s_cameraRollMode;
     const float lookX   = mappedInput(input, io::PIMouseLookX);
     const float lookY   = mappedInput(input, io::PIMouseLookY);
-    const float side    = mappedInput(input, io::PIYaw);
-    const float forward = mappedInput(input, io::PIThrottle);
-    const bool  up      = mappedInput(input, io::PILie) > 0.5f;
-    const bool  down    = mappedInput(input, io::PICrouch) > 0.5f;
+    const float side    = demoKeyAxis(DemoKey_Right, DemoKey_Left);
+    const float forward = demoKeyAxis(DemoKey_Forward, DemoKey_Back);
+    const bool  up      = demoKeyHeld(DemoKey_Up);
+    const bool  down    = demoKeyHeld(DemoKey_Down);
+    // As PR's sprint: the fast key, or forward pressed twice; fast holds while forward does.
+    const bool  fast    = demoKeyHeld(DemoKey_Fast)
+                       || demoKeyTappedTwice(DemoKey_Forward, g_system ? g_system->getWallClockTime() : 0.0);
 
     float speed = *g_camNormalSpeed;
-    if (mappedInput(input, io::PISprint) > 0.5f)
+    if (demoKeyHeld(DemoKey_Slow))
     {
         speed = *g_camSlowSpeed;
         m_freeFast = false;
     }
-    else if (mappedInput(input, io::PIAltSprint) > 0.5f || (m_freeFast && forward > 0.0f))
+    else if (fast || (m_freeFast && forward > 0.0f))
     {
         speed = *g_camFastSpeed;
         m_freeFast = true;

@@ -27,8 +27,10 @@ namespace PRDemoViewer
 
         static string Engine => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "engine", "BF2.exe");
 
-        // Opens the demo with the graphics, sound and window of a PR profile, or full screen without one.
-        public static Process Open(Demo demo, Installation pr, string data, Profile profile)
+        // Opens the demo with the graphics, sound and window of a PR profile, or full screen without one, and
+        // the viewer's keys (keys: their file, written again for the names in the current language).
+        // profileControls: the profile's controls too (mouse sensitivity, the game's own keys).
+        public static Process Open(Demo demo, Installation pr, string data, Profile profile, string keys, bool profileControls)
         {
             if (!File.Exists(Engine)) throw new GameException(Texts.EngineMissing);
             if (Process.GetProcessesByName("BF2").Any() || Process.GetProcessesByName("PRBF2").Any())
@@ -37,7 +39,8 @@ namespace PRDemoViewer
 
             Directory.CreateDirectory(Path.Combine(data, "demos"));
             DropOldShaders(pr, data);
-            Profile.Write(profile, Path.Combine(data, "profile", "Profiles", "Default"));
+            Profile.Write(profile, Path.Combine(data, "profile", "Profiles", "Default"), profileControls);
+            Keys.Save(keys, Keys.Load(keys), Keys.LoadSpeedStep(keys), Keys.LoadMouseSensitivity(keys));
             foreach (string name in Libraries)
             {
                 var source = new FileInfo(Path.Combine(pr.Folder, name));
@@ -65,6 +68,9 @@ namespace PRDemoViewer
             start.EnvironmentVariables["OPENBF2_CONTENT"] = pr.Folder;
             start.EnvironmentVariables["OPENBF2_HOME"] = Path.Combine(data, "profile");
             start.EnvironmentVariables["OPENBF2_BORDERLESS"] = window == null ? "1" : "0";
+            start.EnvironmentVariables["OPENBF2_LANGUAGE"] = Texts.Current.Code;      // the bar's texts
+            start.EnvironmentVariables["OPENBF2_KEYS"] = keys;
+            start.EnvironmentVariables["OPENBF2_PROFILE_CONTROLS"] = profileControls ? "1" : "0";
             // Real pixels on a scaled screen, instead of a smaller picture stretched by Windows.
             start.EnvironmentVariables["__COMPAT_LAYER"] = "HighDpiAware";
             Process game = Process.Start(start);

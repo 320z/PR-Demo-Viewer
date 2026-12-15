@@ -66,6 +66,7 @@
 #include <utility>      // std::make_pair - the case-9 collector rows
 
 #include "../DemoRecorder/DemoConfig.h"     // playDemo's config-from-name branch
+#include "../DemoRecorder/DemoViewerKeys.h" // [CHOSEN] the viewer's choice of the game's keys
 #include "BF2.h"                            // handleEvent case 16 -> BF2::handleInGameWinMessages
 #include "BF2FrameInterpolator.h"           // +0x1C client-only object; ctor real, three methods remain [FRONTIER]
 #if !DEDICATED
@@ -1397,6 +1398,25 @@ bool BF2Engine::initEngine()
             if (!static_cast<io::IInputManager*>(io::inputManager)->init(1087))   // vslot +0x10, device mask 1087
                 return false;
             io::mainConsole->run("Settings/Controls.con", "", "", "", "", "", "", "", "", io::Console::ignoredString_);
+#if !DEDICATED
+            // [CHOSEN, not recovered] OpenBF2's demo viewer: the program that opens the demo writes it the
+            // Default profile, whose Controls.con the profile load skips (as shipped). Asked to, the controls
+            // are taken from it here as a named profile's are: the maps emptied, the file run, the backups
+            // made again.
+            const char* const ownControls = std::getenv("OPENBF2_PROFILE_CONTROLS");
+            IBase* const profiles = classManager->getSingleton("LocalProfileManager");
+            if (ownControls && std::strcmp(ownControls, "1") == 0 && profiles && g_controlSettings)
+            {
+                IControlSettings* const controls = static_cast<IControlSettings*>(g_controlSettings);
+                controls->resetControlMaps();
+                if (!static_cast<ILocalProfileManager*>(profiles)->loadProfileFile("Default/" + controls->getFileName()))
+                    controls->setDefaults();
+                controls->backupControlMaps();
+            }
+            // Else PR's, with the game's keys and the mouse's sensitivity the viewer's file changes.
+            else if (applyDemoGameControls() && g_controlSettings)
+                static_cast<IControlSettings*>(g_controlSettings)->backupControlMaps();
+#endif
         }
         isDedicated();                                  // [UNRESOLVED] BF2.exe 0x408EF0: a bare isDedicated() whose
                                                         //   result is discarded (kept: it is a call in the binary)

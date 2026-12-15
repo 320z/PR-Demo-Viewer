@@ -9,6 +9,7 @@
 #include "../Menu/BF2HudManager.h"
 #include "../Menu/Ref2System.h"           // [CHOSEN, not recovered] the HUD pointer for demo seeking
 #include "../Menu/Bf2MenuMapNode.h"
+#include "../Menu/DemoViewerTexts.h"     // [CHOSEN, not recovered] the demo bar's own texts
 #include "../Menu/HudAmmo.h"
 #include "../Menu/HudVehicleInformation.h"
 #include "../Menu/HudKitSelection.h"
@@ -49,6 +50,7 @@
 #include "DemoRecorder/DemoTimeline.h"   // [CHOSEN, not recovered] the demo bar's markers
 #include "DemoRecorder/DemoSpectatorCamera.h"   // [CHOSEN, not recovered] demoCameraSmoothing
 #include "DemoRecorder/DemoViewerOverlay.h"     // [CHOSEN, not recovered] the view tools
+#include "DemoRecorder/DemoViewerKeys.h"        // [CHOSEN, not recovered] the viewer's own keys
 #include <vector>
 #include <cstring>
 #include <cwchar>
@@ -954,9 +956,7 @@ std::wstring demoTeamName(int team)
         if (!name.empty())
             return hudManager->getLocalizedString("HUD_TEAMNAME_" + name);
     }
-    wchar_t text[16];
-    std::swprintf(text, 16, L"Time %d", team);
-    return text;
+    return hud::demoTexts::team.get() + (L" " + std::to_wstring(team));
 }
 
 // A weapon's or vehicle's HUD name, as the kill messages show it; the template's name without one.
@@ -1116,6 +1116,7 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     m_demoCamRollMode = client && demoCameraRollMode();
     m_demoCamLock = client && demoCameraLock();
     updateDemoMenus(client && m_state.DemoRecInterfaceShow);
+    setDemoKeysBarOpen(client && m_state.DemoRecInterfaceShow);
     if (client)
         updateDemoKeys(client);
     updateDemoFov(client && m_state.DemoRecInterfaceShow);
@@ -1380,7 +1381,7 @@ void HudInformationLayer::updateDemoMenus(bool controlsOpen)
     }
     m_demoMenuPressed = pressed;
     for (int i = 0; i < demoLockParts; ++i) {
-        m_demoLockPartName[i] = demoBar::lockPartNames[demoLockOnFoot()][i];
+        m_demoLockPartName[i] = hud::demoTexts::lockParts[demoLockOnFoot()][i].name.get();
         m_demoLockPartSel[i]  = i == demoLockPart();
         m_demoLockPartGone[i] = !demoLockPartHere(i);
     }
@@ -1390,37 +1391,97 @@ void HudInformationLayer::updateDemoMenus(bool controlsOpen)
         m_demoFlightSel[i] = i == demoPlayerFlight();
 }
 
-// [CHOSEN, not recovered] The demo's own keys (see the header), read from the keyboard itself: the
-// player's control maps have other uses for them. Not while the console is open.
+// [CHOSEN, not recovered] The demo's own keys (see the header). The wheel's turns move the third-person
+// view by steps, in DemoSpectatorCamera::handleFollowInput; the keys of the views are read there too.
 void HudInformationLayer::updateDemoKeys(IGameClient* client)
 {
-    const io::IKeyboardDevice* const keyboard = io::inputDeviceManager && !io::mainConsole->getConsoleActive()
-        ? static_cast<io::IKeyboardDevice*>(
-              static_cast<io::IInputDeviceManager*>(io::inputDeviceManager)->getInputDevice(io::IDFKeyboard))
-        : 0;
-    const bool live = keyboard && keyboard->isActive();
-    const int sideways = live ? (keyboard->keyDown(io::IDKey_ArrowRight) ? 1 : 0)
-                                    - (keyboard->keyDown(io::IDKey_ArrowLeft) ? 1 : 0) : 0;
-    const int upward = live ? (keyboard->keyDown(io::IDKey_ArrowUp) ? 1 : 0)
-                                  - (keyboard->keyDown(io::IDKey_ArrowDown) ? 1 : 0) : 0;
+    const int sideways = (demoKeyHeld(DemoKey_FovWider) ? 1 : 0) - (demoKeyHeld(DemoKey_FovNarrower) ? 1 : 0);
+    const int upward = (demoKeyHeld(DemoKey_Closer) ? 1 : 0) - (demoKeyHeld(DemoKey_Farther) ? 1 : 0);
     holdDemoViewKeys(m_demoFovHeld ? 0 : sideways, upward);    // the slider's handle goes first
 
-    const bool pauseKey = live && keyboard->keyDown(io::IDKey_P);
-    if (pauseKey && !m_demoPauseKey)
+    if (demoKeyPressed(DemoKey_Pause))
         client->togglePause();
-    m_demoPauseKey = pauseKey;
-    const bool wallsKey = live && keyboard->keyDown(io::IDKey_X);
-    if (wallsKey && !m_demoWallsKey)
+    if (demoKeyPressed(DemoKey_Walls))
         setDemoPlayersThroughWalls(!demoPlayersThroughWalls());
-    m_demoWallsKey = wallsKey;
-    const bool namesKey = live && keyboard->keyDown(io::IDKey_V);
-    if (namesKey && !m_demoNamesKey)
+    if (demoKeyPressed(DemoKey_Names))
         setDemoPlayerNames(!demoPlayerNames());
-    m_demoNamesKey = namesKey;
-    const bool healthKey = live && keyboard->keyDown(io::IDKey_H);
-    if (healthKey && !m_demoHealthKey)
+    if (demoKeyPressed(DemoKey_Health))
         setDemoHealthBars(!demoHealthBars());
-    m_demoHealthKey = healthKey;
+    if (demoKeyPressed(DemoKey_SightLine))
+        setDemoSightLine(!demoSightLine());
+    if (demoKeyPressed(DemoKey_Roll))
+        setDemoCameraRollMode(!demoCameraRollMode());
+    if (demoKeyPressed(DemoKey_Cinema))
+        setDemoCinematicView(!demoCinematicView());
+    if (demoKeyPressed(DemoKey_FovOriginal))
+        setDemoFieldOfView(static_cast<float>(demoBar::fovOriginal));
+    if (demoKeyPressed(DemoKey_Smoothing))
+        setDemoCameraSmoothing((demoCameraSmoothing() + 1) % demoSmoothButtons);
+    if (demoKeyPressed(DemoKey_Flight))
+        setDemoPlayerFlight((demoPlayerFlight() + 1) % demoBar::flightCount);
+    if (demoKeyPressed(DemoKey_LockPart))
+    {
+        // The next part the followed player has; Auto is always there.
+        int part = demoLockPart();
+        for (int i = 0; i < demoBar::lockPartCount; ++i)
+        {
+            part = (part + 1) % demoBar::lockPartCount;
+            if (part == demoBar::LockPart_Auto || demoLockPartHere(part))
+                break;
+        }
+        setDemoLockPart(part);
+    }
+    // Level 0 is the map's own fog and the last none.
+    const bool lessFog = demoKeyPressed(DemoKey_LessFog);
+    const bool moreFog = demoKeyPressed(DemoKey_MoreFog);
+    if (lessFog != moreFog)
+    {
+        const int level = demoFogLevel() + (lessFog ? 1 : -1);
+        setDemoFogLevel(level < 0 ? 0 : (level >= demoFogButtons ? demoFogButtons - 1 : level));
+    }
+    // A quarter nearer or farther; farther than the slider's end is no limit, 0 metres.
+    const bool tagsNearer = demoKeyPressed(DemoKey_TagsNearer);
+    const bool tagsFarther = demoKeyPressed(DemoKey_TagsFarther);
+    if (tagsNearer != tagsFarther)
+    {
+        const int now = demoTagRange();
+        int metres = 0;
+        if (tagsNearer)
+            metres = now <= 0 ? demoBar::tagRangeMax
+                   : (now * 4 / 5 < demoBar::tagRangeMin ? demoBar::tagRangeMin : now * 4 / 5);
+        else if (now > 0)
+            metres = now * 5 / 4 + 1 > demoBar::tagRangeMax ? 0 : now * 5 / 4 + 1;
+        setDemoTagRange(metres);
+    }
+    // As the bar's buttons do.
+    const bool back = demoKeyPressed(DemoKey_Back10);
+    const bool ahead = demoKeyPressed(DemoKey_Forward10);
+    if (back != ahead)
+        io::mainConsole->executeLine(std::string(back ? "demo.seekDemoRelative -10\n" : "demo.seekDemoRelative 10\n"),
+                                     io::Console::ignoredString_, false, false, false, false, false);
+    if (demoKeyPressed(DemoKey_Restart))
+        io::mainConsole->executeLine(std::string("demo.seekDemo 0\n"), io::Console::ignoredString_,
+                                     false, false, false, false, false);
+    // The next multiple of the step up or down, from one step to ten times the normal speed; a pause
+    // keeps the speed for the play after it (demo.setDemoSpeed).
+    const bool faster = demoKeyPressed(DemoKey_Faster);
+    const bool slower = demoKeyPressed(DemoKey_Slower);
+    if (faster != slower && game)
+    {
+        const int step = demoKeySpeedStep();
+        const int rate = game->getSimulationRate();
+        const int now = rate > 0 ? rate : demoPlaybackSpeed();
+        int steps = faster ? now / step + 1 : (now - 1) / step;
+        if (steps < 1)
+            steps = 1;
+        const int fastest = 1000;                     // ten times, as the fastest of PR's weapon keys was
+        int speed = steps * step;
+        if (speed > fastest)
+            speed = fastest;
+        char line[48];
+        std::snprintf(line, sizeof(line), "demo.setDemoSpeed %d\n", speed);
+        io::mainConsole->executeLine(std::string(line), io::Console::ignoredString_, false, false, false, false, false);
+    }
 }
 
 // [CHOSEN, not recovered] A slider of the bar's while Q frees the pointer: a press on its area takes the
@@ -1467,9 +1528,10 @@ void HudInformationLayer::updateDemoTagRange(bool controlsOpen)
 
     const int metres = demoTagRange();
     m_demoTagRangeX = bar.tagRangeTrack.x + demoBar::tagRangePixel(metres) - demoBar::fovHandleW / 2;
-    char text[16];
-    std::snprintf(text, sizeof(text), metres > 0 ? "%d m" : "All", metres);
-    updateString(&m_demoTagRangeString, text);
+    const std::wstring text = metres > 0 ? std::to_wstring(metres) + L" m" : hud::demoTexts::noLimit.get();
+    updateWideString(&m_demoTagRangeString, text.c_str());
+    m_demoTagRangeLabelString  = hud::demoTexts::distance.get();
+    m_demoScoreboardHelpString = hud::demoTexts::scoreboardHelp.get();
 }
 
 // [CHOSEN, not recovered] While Q frees the pointer over the lanes (total > 0): the hover line (on
@@ -1752,18 +1814,17 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     m_demoFovString = emptyString;
     m_demoFovHeld = m_demoFovPressed = false;
     m_demoTagRangeX = 0;
-    m_demoTagRangeString = emptyString;
+    m_demoTagRangeString = m_demoTagRangeLabelString = m_demoScoreboardHelpString = emptyWideString;
     m_demoTagRangeShow = m_demoTagRangeHeld = m_demoTagRangePressed = false;
     for (int i = 0; i < demoFlights; ++i)
         m_demoFlightSel[i] = false;
     m_demoFlightMenuShow = m_demoLockPartMenuShow = m_demoMenuPressed = false;
     for (int i = 0; i < demoLockParts; ++i) {
-        m_demoLockPartName[i] = demoBar::lockPartNames[0][i];
+        m_demoLockPartName[i] = emptyWideString;
         m_demoLockPartSel[i] = m_demoLockPartGone[i] = false;
     }
     m_demoLockPartString = m_demoLockPartName[0];
     m_demoLockPartNowGone = false;
-    m_demoPauseKey = m_demoWallsKey = m_demoNamesKey = m_demoHealthKey = false;
     for (int i = 0; i < demoSmoothButtons; ++i)
         m_demoCamSmoothSel[i] = false;
     for (int i = 0; i < demoFogButtons; ++i)
@@ -2044,17 +2105,19 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
         registerBool(formatString("DemoFlight%iSel", i), &m_demoFlightSel[i]);
     registerBool("DemoFlightMenuShow", &m_demoFlightMenuShow);
     for (int i = 0; i < demoLockParts; ++i) {
-        registerString(formatString("DemoLockPart%iName", i), &m_demoLockPartName[i]);
+        registerWideString(formatString("DemoLockPart%iName", i), &m_demoLockPartName[i]);
         registerBool(formatString("DemoLockPart%iSel", i), &m_demoLockPartSel[i]);
         registerBool(formatString("DemoLockPart%iGone", i), &m_demoLockPartGone[i]);
     }
-    registerString("DemoLockPartString", &m_demoLockPartString);
+    registerWideString("DemoLockPartString", &m_demoLockPartString);
     registerBool("DemoLockPartGone", &m_demoLockPartNowGone);
     registerBool("DemoLockPartMenuShow", &m_demoLockPartMenuShow);
     registerInt("DemoFovX", &m_demoFovX);
     registerString("DemoFovString", &m_demoFovString);
     registerInt("DemoTagRangeX", &m_demoTagRangeX);
-    registerString("DemoTagRangeString", &m_demoTagRangeString);
+    registerWideString("DemoTagRangeString", &m_demoTagRangeString);
+    registerWideString("DemoTagRangeLabelString", &m_demoTagRangeLabelString);
+    registerWideString("DemoScoreboardHelpString", &m_demoScoreboardHelpString);
     registerBool("DemoTagRangeShow", &m_demoTagRangeShow);
     for (int i = 0; i < demoSmoothButtons; ++i)
         registerBool(formatString("DemoCamSmooth%iSel", i), &m_demoCamSmoothSel[i]);
@@ -2418,7 +2481,7 @@ HudInformationLayer::~HudInformationLayer()
     if (m_demoTotalString != emptyString) ::operator delete(const_cast<char*>(m_demoTotalString));
     if (m_demoHoverString != emptyString) ::operator delete(const_cast<char*>(m_demoHoverString));
     if (m_demoFovString != emptyString) ::operator delete(const_cast<char*>(m_demoFovString));
-    if (m_demoTagRangeString != emptyString) ::operator delete(const_cast<char*>(m_demoTagRangeString));
+    if (m_demoTagRangeString != emptyWideString) ::operator delete(const_cast<wchar_t*>(m_demoTagRangeString));
     if (m_demoSeekString != emptyWideString) ::operator delete(const_cast<wchar_t*>(m_demoSeekString));
     if (m_demoTimeString != emptyString) ::operator delete(const_cast<char*>(m_demoTimeString));
     for (int i = 0; i < demoDescLines; ++i) {

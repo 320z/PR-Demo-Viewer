@@ -89,6 +89,8 @@ public:
     // [CHOSEN, not recovered] The demo viewer's list of players (DemoPlayerListNode.h). No script makes
     // one: it is OpenBF2's, and needs no data.
     bool createDemoPlayerListNode(std::string parent, std::string name, int x, int y, int width, int height);
+    // The same for the names of the bar's controls (DemoTipNode.h).
+    bool createDemoTipNode(std::string parent, std::string name, int x, int y, int width, int height);
     bool setListNodeConCmd(int which, std::string command);
     bool setListNodeBackgroundColor(float r, float g, float b, float a);
     bool setListNodeSelectColor(float r, float g, float b, float a);

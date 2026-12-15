@@ -23,8 +23,8 @@ extern const char* const demoProgressScriptName;
 // The HUD node the bar hangs under.
 extern const char* const demoProgressParentNode;
 
-// The bar's script and its textures (uncompressed 32-bit DDS, where they would sit in
-// Menu_client.zip), each under the name the game reads it by.
+// The bar's script, its textures (uncompressed 32-bit DDS, where they would sit in Menu_client.zip) and its
+// font where the game's lacks letters (DemoViewerFont.h), each under the name the game reads it by.
 std::vector<DemoViewerHudFile> demoViewerHudFiles();
 
 } // namespace hud

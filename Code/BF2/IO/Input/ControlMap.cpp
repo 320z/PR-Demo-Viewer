@@ -882,6 +882,36 @@ void ControlMap::removeMapping(unsigned int /*id*/)
 {
 }
 
+// [CHOSEN, not recovered] See the header. An empty primary is read as no input (device 0 is no device),
+// and an empty alternate is not read at all (update).
+void ControlMap::replaceTriggerInput(int triggerId, bool alternate, int type, InputDeviceFlags device,
+                                     int code, float newThreshold)
+{
+    TriggerRemap* remap = 0;
+    std::map<int, TriggerRemap*>::iterator it = m_triggerMappings.find(triggerId);
+    if (it != m_triggerMappings.end())
+        remap = it->second;
+    else if (type != 0)
+    {
+        remap = new TriggerRemap;
+        m_triggerMappings[triggerId] = remap;
+    }
+    if (!remap)
+        return;
+    const float threshold = remap->primary.device ? remap->primary.threshold : newThreshold;
+    TriggerMapping& mapping = alternate ? remap->alternate : remap->primary;
+    mapping.reset();
+    if (type == 0)
+        return;
+    mapping.type      = type;
+    mapping.device    = device;
+    if (type == 2)
+        mapping.button = code;
+    else
+        mapping.key = code;
+    mapping.threshold = threshold;
+}
+
 // the trigger remaps are freed and their tree
 // cleared, then the axis remaps, then the unassigned mappings (the vector emptied through the
 // erase / fill-insert pair, i.e. resize(0)); the four axis scales, the invert flag, yaw, pitch and

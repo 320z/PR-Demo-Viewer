@@ -31,6 +31,8 @@
 #include "Bf2ObjectSelectionNode.h"
 #include "Bf2TransformNode.h"
 #include "DemoPlayerListNode.h"
+#include "DemoTipNode.h"
+#include "DemoViewerFont.h"
 #include "../Core/Debug.h"
 #include "../Core/StringUtil.h"
 #include "../Game/HudInformationLayer.h"
@@ -1850,6 +1852,18 @@ bool Bf2HudBuilder::createDemoPlayerListNode(std::string parent, std::string nam
     meme::Bf2TransformNode* const transform = new meme::Bf2TransformNode(name.c_str(), x, y, width, height);
     transform->setChild(1, list);
     return registerNode(parent, transform, list, 0);
+}
+
+// [CHOSEN, not recovered] See the header.
+bool Bf2HudBuilder::createDemoTipNode(std::string parent, std::string name, int x, int y, int width, int height)
+{
+    if (!m_system)
+        return false;
+    meme::DemoTipNode* const tip = new meme::DemoTipNode((name + "TipNode").c_str(),
+                                                         m_system->loadFont(hud::demoViewerFontName()));
+    meme::Bf2TransformNode* const transform = new meme::Bf2TransformNode(name.c_str(), x, y, width, height);
+    transform->setChild(1, tip);
+    return registerNode(parent, transform, tip, 0);
 }
 
 // Selects list data using the supplied selector. The existing contradictory bounds test admits every value.

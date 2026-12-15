@@ -30,24 +30,50 @@ see [HUD content](#hud-content).
 
 ## Controls
 
+The viewer reads its shortcuts from the keyboard and the mouse itself, not through the player's control
+map (`Game/DemoRecorder/DemoViewerKeys.h`); the defaults are below. Each action has up to two binds, a key, a mouse button or a turn of the wheel, each with or without Shift,
+Ctrl and Alt; of two binds on the same key, the one with more of its modifiers held wins, so Shift +
+Space is previous player and not next player too. A file named by `OPENBF2_KEYS` sets them
+(`Game/DemoRecorder/DemoViewerKeys.cpp` describes its lines; the app's **Settings > Viewer shortcuts**
+writes it with only the shortcuts the player changed, so the others follow the defaults of each
+version), along with how much a press of faster or slower changes the speed, and the bar's tips name
+the shortcuts it chose. Nothing is read while the console or the chat is
+open, nor the mouse while the bar is. With `OPENBF2_PROFILE_CONTROLS=1` the engine also takes the
+controls of the Default profile, which the profile load skips as shipped (the app copies the player's
+PR profile there): mouse sensitivity and the game's own keys. Without it, the same file can change four
+of the game's own keys, the ones a demo uses (the bar, the scoreboard, the big map and the minimap
+zoom), and the mouse sensitivity: once PR's `Settings/Controls.con` has made the control maps, the
+engine puts those keys in `defaultGameControlMap`, a key or a mouse button alone since a control map
+has no Shift, Ctrl or Alt, and the sensitivity in the infantry's maps, which a demo reads the mouse
+through, on PR's scale (its default is 1).
+
 | Input | Action |
 | --- | --- |
+| 1, 2, 3 | Free camera, third person, first person |
 | Space | Next player, down the [list of players](#list-of-players). In the free camera, it follows the player you are looking at in third person, flying there from the camera's place. He need not be in the very middle of the view: the nearer he is, the further off it he may be, and a player in sight goes before one behind a wall or a hill. With nobody there, the next player |
 | Shift + Space | Previous player, up the list |
+| (none by default) | Follow the player in view, from any camera; following a player, it takes another |
 | P | Pause and play |
-| Right mouse (alt fire) | Next camera: free → third person → first person → free |
-| Mouse, W/A/S/D, crouch/prone | Free camera: turn, fly, down/up. Shift is slow, sprint is fast |
+| Left / right arrow | 10 seconds back / forward |
+| - / = | Slower / faster, by a step the file sets (0.25x by default), from one step up to 10x |
+| Home | Back to the start |
+| Right mouse button | Next camera: free → third person → first person → free |
+| Mouse, W/A/S/D, Left Ctrl/Z | Free camera: turn, fly, down/up. Shift is slow; W pressed twice, or the fast key, is fast |
 | Mouse, mouse wheel | Third person: angle and distance |
-| W/S, A/D, crouch/prone | Third person: move the view up and down, and sideways (Shift is slow). It starts centred again when third person comes after the free camera |
-| E (use) | Third person: lock the view to what it follows (see below) |
-| Up / down arrow | Third person: nearer / farther, steadily while held |
-| Left / right arrow | Field of view: narrower / wider, picking up speed while held and easing to a stop when let go |
-| 1-9 | Slow-motion ratios (retail) |
+| W/S, A/D, Left Ctrl/Z | Third person: move the view up and down, and sideways (Shift is slow). It starts centred again when third person comes after the free camera |
+| C | Third person: the view centred again; locked, the lock's point goes back to where it began |
+| E | Third person: lock the view to what it follows (see below) |
+| Shift + E | Third person: the next part the lock can follow here, as the bar's button |
+| Up / down arrow, mouse wheel | Third person: nearer / farther, steadily while held; the wheel by steps |
+| Comma / period | Field of view: narrower / wider, picking up speed while held and easing to a stop when let go |
+| The key after the period | Field of view: the original |
+| F / Shift + F | Fog: one level less / more |
+| (none by default) | Line of sight, camera tilt, cinematic view, camera smoothing, change of player, the distance of names and health bars: as the bar's buttons; fast |
 | X | Players through walls |
 | V | Players' names |
 | H | Health bars over the players and the vehicles |
 | Q (commo rose) | Demo controls: restart (seeks to 0:00), 0.25x, -10 s, +10 s, and the game's other actions; the bar's buttons and the list of players |
-| Map keys | Big map and minimap zoom, for the followed player |
+| M, N | Big map and minimap zoom, for the followed player |
 | Tab (hold) | Scoreboard, with the pointer out: a click on a name follows that player (see below) |
 
 ## Scoreboard
@@ -141,7 +167,24 @@ time stay in the middle. The bar is built for the window the HUD is first drawn 
   Hovering shows the time and the events under the pointer (up to six lines). A click seeks
   there.
 
+- **Names and descriptions:** with the pointer on a control, a box over the bar has its name and, in
+  brackets, its shortcuts. After two seconds there it also says what the control does and which keys do
+  the same. A row of an open list has
+  its box beside it.
+
 Seeking uses checkpoints taken every minute, so a jump costs at most a minute of replay.
+
+## Language
+
+`OPENBF2_LANGUAGE` picks the language of the viewer's own texts: `en`, `pt`, `es` or `ru`, and English
+without it. PR Demo Viewer sets it to the language of its window when it opens a demo. Everything else on
+screen is the game's, in the game's language. The texts are in `Menu/DemoViewerTexts.cpp`, one column per
+language.
+
+The bar keeps the game's font. The English one has no accented letters and no Cyrillic, so
+`Menu/DemoViewerFont.cpp` reads it from the installation when the HUD is made and adds them in memory: its
+own letters with the accent drawn on them, and the Cyrillic ones from the game's Russian font at the same
+size. If it cannot read a font, the bar's texts are in English.
 
 ## View tools
 
@@ -212,8 +255,8 @@ A game that shipped the viewer would carry its HUD in the menu archives:
 - its textures in `Menu_client.zip`, `HUD/Texture/Ingame/DemoProgress/`;
 - the changes for the demo controls, the scoreboard and the cinematic view in the game's own HUD scripts.
 
-The list of players is the one part no script can make: a HUD node of the engine's own
-(`Menu/DemoPlayerListNode.cpp`).
+The list of players and the names of the bar's controls are the parts no script can make: HUD nodes of the
+engine's own (`Menu/DemoPlayerListNode.cpp`, `Menu/DemoTipNode.cpp`).
 
 Changed archives would stop the stock client, which aborts at HUD variables it does not know,
 and servers that check content would refuse them. So the engine adds the same content after the

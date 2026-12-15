@@ -57,12 +57,10 @@ const Rect rollButton = { smoothX0 + smoothLevels * smoothW + (smoothLevels - 1)
 const Rect cinemaButton = { rollButton.x + rollButton.w + 4, row2Y, 24, buttonH };
 const Rect lockButton = { cinemaButton.x + cinemaButton.w + 4, row2Y, 24, buttonH };
 // The part of the followed player the lock holds the view to (demoLockPart): a box with the chosen one's
-// name, and a click on it opens the list of them, upwards. The names are a vehicle's, or a soldier's for a
-// player on foot, who has as many parts.
+// name, and a click on it opens the list of them, upwards. The names (Menu/DemoViewerTexts.h) are a
+// vehicle's, or a soldier's for a player on foot, who has as many parts.
 enum LockPart { LockPart_Auto, LockPart_Vehicle, LockPart_Turret, LockPart_Muzzle, lockPartCount,
                 LockPart_Head = LockPart_Vehicle, LockPart_Torso, LockPart_Weapon };
-const char* const lockPartNames[2][lockPartCount] = { { "Auto", "Vehicle", "Turret", "Muzzle" },
-                                                      { "Auto", "Head", "Torso", "Weapon" } };
 const Rect lockPartSelect = { lockButton.x + lockButton.w + 2, row2Y, 64, buttonH };
 const Rect lockPartMenu = { lockPartSelect.x, row2Y - 2 - lockPartCount * buttonH, lockPartSelect.w,
                             lockPartCount * buttonH };
@@ -207,6 +205,10 @@ const Rect clickArea = { trackX - clickSlack, 512, trackWidth + 2 * clickSlack, 
 const int tipW = 44;
 const int tipH = 13;
 const int tipY = 500;
+
+// The controls' names and descriptions (Menu/DemoTipNode.h) can stand anywhere in the HUD, past both sides of
+// its 800 too.
+const Rect tipLayer = { -1000, 0, 2800, 600 };
 
 // The description above the strip: one event per line, line 0 at the bottom, in one box per line
 // count. A death line: "<time> <killer>" right-aligned before a weapon icon in the middle (a skull

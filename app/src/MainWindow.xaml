@@ -11,6 +11,7 @@
         <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
       </Menu.ItemsPanel>
       <MenuItem x:Name="SettingsItem">
+        <MenuItem x:Name="KeysItem" Click="OnKeys"/>
         <MenuItem x:Name="FolderItem" Click="OnChooseFolder"/>
         <MenuItem x:Name="UpdatesItem" Click="OnUpdates"/>
         <MenuItem x:Name="LogsItem" Click="OnLogs"/>
