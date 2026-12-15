@@ -275,9 +275,31 @@ void DefaultZoomComp::changeTarget(int)
 {
 }
 
+// [CHOSEN, not recovered] A demo seek is running (GameClient::update): the zoom is set at once.
+bool g_demoSeekZoomAtOnce = false;
+
+// [CHOSEN, not recovered] Demo playback: the soldier's record only names the zoom. In the shown
+// player's own view it is taken as he took it - the weapon goes up to his eye, and the scope's
+// geometry and field of view come after the weapon's delays - instead of at once, which hid the
+// weapon while its raise played.
 void DefaultZoomComp::setCameraNr(int camera)
 {
-    changeZoom(camera, true);
+    IPlayer* const player = firearm()->getPlayer();
+    if (!player || camera == m_currentZoom || g_demoSeekZoomAtOnce || !is1P()
+        || !game || !game->isPlayingDemo())
+    {
+        changeZoom(camera, true);
+        return;
+    }
+    // A player who has not zoomed yet has no field of view to start from.
+    if (player->getFov() <= 0.0f)
+        player->setFov(0.0f, 0.0f);
+    changeZoom(camera, false);
+    if (camera == 0)
+    {
+        m_pendingZoomLod = false;
+        m_pendingFov = false;
+    }
 }
 
 int DefaultZoomComp::getCameraNr() const

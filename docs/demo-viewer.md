@@ -298,6 +298,9 @@ Found while playing demos of mod content:
   - the window's aspect kept in demos;
   - the first-person weapon's view takes the window's aspect at start-up. It kept 4:3, so a
     widescreen window stretched the weapon and the arms sideways.
+- **Aiming in first person:** the recording only says that the player aims, and the viewer switched to
+  the scope and its zoom at once, so the weapon disappeared while it was being raised. The weapon now goes
+  up to the eye first, and the scope and the zoom come after the weapon's own delay.
 - **HUD in a widescreen window:** the HUD keeps its proportions. Retail draws its 800x600 over
   the whole window, so a widescreen window stretched every part of it sideways (the commo rose
   and the minimap became ovals). The HUD is now 600 high and as wide as the window's aspect

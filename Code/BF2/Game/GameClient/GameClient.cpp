@@ -129,6 +129,7 @@ namespace hfe {
 
 namespace world { extern bool g_demoLocalRagDolls; }   // [CHOSEN] SoldierAnimation.cpp
 namespace world { extern bool g_demoSeekEngineStarts; } // [CHOSEN] EngineBase.cpp
+namespace world { extern bool g_demoSeekZoomAtOnce; }   // [CHOSEN] DefaultZoomComp.cpp
 void setDemoSeekQuietSounds(bool quiet);                // [CHOSEN] AudioSettings.cpp
 extern bool   g_demoCheckpointSetupFilter;           // [CHOSEN] ClientConnection.cpp
 
@@ -622,6 +623,7 @@ bool GameClient::update(int steps, float dt)
         world::g_demoLocalRagDolls = seeking;                                // [CHOSEN]
         anim::g_demoRagDollNetWait = demoPlaying ? demoRagDollNetWaitSeconds : 0.0f;   // [CHOSEN]
         world::g_demoSeekEngineStarts = seeking;                             // [CHOSEN]
+        world::g_demoSeekZoomAtOnce = seeking;                               // [CHOSEN]
         if (demoPlaying)
             setDemoSeekQuietSounds(seeking);                                 // [CHOSEN]
         if (seeking && seekWaits)
