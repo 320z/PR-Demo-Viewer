@@ -126,6 +126,15 @@ void frontier(const char* name, const void*, unsigned int) { unexpected(name); }
 
 namespace dice { namespace hfe {
 IBase* playerManager = 0;
+// Only the constructor's "HeightmapCluster" lookup (+0x48) is served.
+IBase* __fastcall fixtureGetSingleton(void*, void*, const renddx9abi::HostString& name)
+{
+    check(name == "HeightmapCluster", "constructor looks up the heightmap cluster");
+    return reinterpret_cast<IBase*>(0x1234);
+}
+void* fixtureClassManagerTable[0x68 / 4] = {};
+void** fixtureClassManager = fixtureClassManagerTable;
+IClassManager* classManager = reinterpret_cast<IClassManager*>(&fixtureClassManager);
 void fullInvert(const Mat4&, Mat4&) { unexpected("fullInvert"); }
 namespace dx9rend {
 void* g_rendererBase = 0;
@@ -146,6 +155,9 @@ void indexBufferBind(void*) { unexpected("indexBufferBind"); }
 void vertexDeclarationBind(void*) { unexpected("vertexDeclarationBind"); }
 void rendererDrawIndexedPrimitive(unsigned int, unsigned int, int, unsigned int, unsigned int, unsigned int)
 { unexpected("rendererDrawIndexedPrimitive"); }
+void demoOverlayNoteSkinnedMesh(void*, const void*) { unexpected("demoOverlayNoteSkinnedMesh"); }
+void demoOverlaySetObjectToClip(const float*) { unexpected("demoOverlaySetObjectToClip"); }
+void demoOverlaySetBones(const float* const*, unsigned int) { unexpected("demoOverlaySetBones"); }
 namespace Ra {
 RaShader* getShader(RaShaderTable*, const vc71::string&, bool) { unexpected("getShader"); }
 // Record this unrelated embedded block's lifecycle only. No Ra field is read by
@@ -158,6 +170,7 @@ namespace geom {
 LightManager* g_LightManager = 0;
 IBase* g_SkinnedMeshRenderer = 0;
 unsigned char g_skinnedMeshTechniquesPending = 0;
+void SkinnedMesh::updateHeightOverTerrain() { unexpected("updateHeightOverTerrain"); }
 void meshBoundsFinalize(MeshBounds&) { unexpected("meshBoundsFinalize (fixture supplies clean bounds)"); }
 void instanceSetErase(vc71::set_layout& set, void*)
 {
@@ -176,11 +189,15 @@ int main()
 {
     using namespace dice::hfe::geom;
     static_assert(sizeof(void*) == 4, "SkinnedMesh fixtures require x86");
+    dice::hfe::fixtureClassManagerTable[0x48 / 4] =
+        reinterpret_cast<void*>(&dice::hfe::fixtureGetSingleton);
     {
         TemplateFixture t;
         InstanceFixture first(t);
         SkinnedMesh& mesh = *first.mesh;
         check(mesh.m_lodRecord == 0, "unloaded constructor leaves bounds unselected");
+        check(mesh.m_heightmapCluster == reinterpret_cast<void*>(0x1234),
+              "constructor keeps the heightmap cluster it looked up");
         check(mesh.m_lodMaterials == 0, "unloaded constructor leaves materials unselected");
         check(mesh.getBoundingRadius() == 0.0f, "unloaded unselected radius is shipped zero");
         t.load();

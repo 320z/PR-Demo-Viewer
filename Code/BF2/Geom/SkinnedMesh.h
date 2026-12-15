@@ -123,9 +123,8 @@ public:
     // It has NO guards - no loaded test, no bounds test. The set only ever holds real instances
     // and load() only calls it after the read, which is the whole of the shipped protection.
     void* refreshSelection();
-    // Three ray probes whose results land in +0x48 / +0x4C / +0x50.
-    // The body is a named stop.
-    void updateHeightOverTerrain();                          // 0x101A6A20  frontier
+    // Three ray probes whose results land in +0x48 / +0x4C / +0x50 (BundledMeshHeight.cpp).
+    void updateHeightOverTerrain();                          // 0x101A6A20
     // The per-material shader-permutation mask the main draw stamps into every queue
     // entry. A __thiscall with three stack arguments - the draw's decompilation drops the
     // receiver, and the standalone view restores it (it dispatches +0xA8 and +0xB0).
@@ -163,11 +162,10 @@ public:
     unsigned int        m_lodIndex;             // +0x040  ctor 0; slots +0x78 / +0x7C
     unsigned char       m_lodExplicit;          // +0x044  ctor 0; +0x78 sets it, -1 clears it
     unsigned char       m_pad045[3];            // +0x045
-    // [INFERRED] Height-probe results consumed by draw: normalized height, hemi-range factor,
-    // and a hit flag that suppresses ambient scaling. updateHeightOverTerrain writes them.
-    unsigned int        m_dword48;              // +0x048  ctor 0
-    unsigned int        m_dword4C;              // +0x04C  ctor 0
-    unsigned char       m_byte50;               // +0x050  ctor 0
+    // The height probe's results, the same three BundledMesh keeps at +0x26C / +0x270 / +0x274.
+    float               m_heightOverTerrain;    // +0x048  ctor 0
+    float               m_shadowSunHeight;      // +0x04C  ctor 0
+    unsigned char       m_underRoof;            // +0x050  ctor 0
     unsigned char       m_pad051[3];            // +0x051
     void*               m_heightmapCluster;     // +0x054  ctor 0, and the constructor's last store
     SkinnedMeshTemplate* m_template;            // +0x058  the constructor's argument
@@ -236,9 +234,9 @@ static_assert(offsetof(SkinnedMesh, m_lodMaterials) == 0x038, "m_lodMaterials");
 static_assert(offsetof(SkinnedMesh, m_geomIndex) == 0x03C, "m_geomIndex");
 static_assert(offsetof(SkinnedMesh, m_lodIndex) == 0x040, "m_lodIndex");
 static_assert(offsetof(SkinnedMesh, m_lodExplicit) == 0x044, "m_lodExplicit");
-static_assert(offsetof(SkinnedMesh, m_dword48) == 0x048, "m_dword48");
-static_assert(offsetof(SkinnedMesh, m_dword4C) == 0x04C, "m_dword4C");
-static_assert(offsetof(SkinnedMesh, m_byte50) == 0x050, "m_byte50");
+static_assert(offsetof(SkinnedMesh, m_heightOverTerrain) == 0x048, "m_heightOverTerrain");
+static_assert(offsetof(SkinnedMesh, m_shadowSunHeight) == 0x04C, "m_shadowSunHeight");
+static_assert(offsetof(SkinnedMesh, m_underRoof) == 0x050, "m_underRoof");
 static_assert(offsetof(SkinnedMesh, m_heightmapCluster) == 0x054, "m_heightmapCluster");
 static_assert(offsetof(SkinnedMesh, m_template) == 0x058, "m_template");
 static_assert(offsetof(SkinnedMesh, m_transform) == 0x05C, "m_transform");

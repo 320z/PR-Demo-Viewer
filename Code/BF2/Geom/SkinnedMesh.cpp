@@ -9,6 +9,7 @@
 
 #include "../../RendDX9Abi/BfMemory.h"        // engineAlloc - the 104 bone matrices
 #include "../../RendDX9Abi/Frontier.h"
+#include "../../RendDX9Abi/PluginEntry.h"     // classManager - the constructor's singleton lookup
 #include "../../RendDX9Abi/Vc71Vector.h"
 #include "../../RendDX9Abi/Vc71Map.h"     // the renderer queues' multimap insert
 #include "../Core/Ids.h"                      // IID_IBase / IID_IGeometry / IID_IRenderable
@@ -827,9 +828,9 @@ SkinnedMesh::SkinnedMesh(void* objectTemplate)
     m_geomIndex    = 0;
     m_lodIndex     = 0;
     m_lodExplicit  = 0;
-    m_dword48      = 0;
-    m_dword4C      = 0;
-    m_byte50       = 0;
+    m_heightOverTerrain = 0.0f;
+    m_shadowSunHeight   = 0.0f;
+    m_underRoof         = 0;
 
     m_template  = static_cast<SkinnedMeshTemplate*>(objectTemplate);   // +0x058
     m_transform = 0;                                                    // +0x05C
@@ -891,10 +892,8 @@ SkinnedMesh::SkinnedMesh(void* objectTemplate)
     }
     m_fov = -1.0f;                  // PE 0x101A79CF, after the palette loop
 
-    // [UNRESOLVED] Separate existing constructor gap: retail 0x101A79EB..0x101A79F1 looks up
-    // ClassManager.getSingleton("HeightmapCluster") here. The current zero keeps the named
-    // updateHeightOverTerrain frontier unreachable; this radius repair does not recover it.
-    m_heightmapCluster = 0;
+    // PE 0x101A79EB..0x101A79F1, the constructor's last store.
+    m_heightmapCluster = classManager->getSingleton(::renddx9abi::HostString("HeightmapCluster"));
 }
 
 SkinnedMesh* skinnedMeshConstruct(void* storage, void* objectTemplate)
@@ -1636,27 +1635,6 @@ unsigned int SkinnedMesh::buildShaderDefineMask(const unsigned char* material, b
 }
 
 
-// [FRONTIER] Terrain-height probes require the shared scratch bank, probe interface,
-// and LightManager inputs. This entry stops until those dependencies are implemented.
-
-void SkinnedMesh::updateHeightOverTerrain()
-{
-    // These three guards are shipped. The first currently cannot pass because the constructor's
-    // HeightmapCluster singleton lookup remains omitted, not because retail always stores zero.
-    // Recovering that separate lookup may expose the named probe frontier below (RW-204).
-    if (!m_heightmapCluster)                                  // +0x54
-        return;
-    if (!m_ownerObject)                                       // +0x330
-        return;
-    if (!m_template->m_loaded)                                // the template's +0x4C
-        return;
-
-    RD9_FRONTIER("dice::hfe::geom::SkinnedMesh::updateHeightOverTerrain body (PE 0x101A6A20, READ - "
-                 "three ray probes through objectManager (ds:10244AD8) vslot +0x68 "
-                 "against a lazily-zeroed scratch bank behind five bits of ds:10264C44)", 0);
-}
-
-
 // Instance rendering; remaining dependency boundaries retain named stops.
 // [FRONTIER] [TEMP] [CHOSEN, not recovered] [RETIRE-WHEN: skinnedmesh-instance]
 void SkinnedMesh::draw(void*, void*, void*)
@@ -1760,7 +1738,7 @@ void SkinnedMesh::draw(void*, void*, void*)
         // The expansion arm skips the pow below entirely - hemiFactor stays 1.0f. That is a
         // `goto` past LABEL_20 in the shipped body, not an oversight here.
         easeTarget = g_LightManager->sampleSimpleShadowMapIO(m_transform->m[12], m_transform->m[14]);
-        if (m_byte50)
+        if (m_underRoof)
             ambientScale = 0.0f;
     }
     else
@@ -1771,19 +1749,17 @@ void SkinnedMesh::draw(void*, void*, void*)
         const bool  below = g_LightManager->sampleSimpleShadowMapIO(x, z) < 0.5f;
 
         float factor;
-        if (m_byte50)
+        if (m_underRoof)
         {
             factor = below ? hemiA : 1.0f;
         }
         else if (!below)
         {
             const Vec2& range = g_LightManager->getShadowSunHeightOverFade();
-            const float height = *reinterpret_cast<const float*>(&m_dword4C);
-            float u = (height - range.x) / (range.y - range.x);
-            // THE clamp'S result IS discarded. clampFloat returns the clamped value and the
-            // shipped body ignores it, using the unclamped `u` on the next line. Reproduced: this
-            // is a real defect in retail, and agents.md says preserve it rather than fix it.
-            (void)clampFloat(u, 0.0f, 1.0f);
+            // The clamp answers in ST0, and the shipped body goes on from there (faddp at
+            // 0x101A822F of the 1.50 repack's image), as BundledMesh's does.
+            const float u = clampFloat((m_shadowSunHeight - range.x) / (range.y - range.x),
+                                       0.0f, 1.0f);
             factor = u + (1.0f - u) * hemiA;
         }
         else
@@ -1940,7 +1916,7 @@ void SkinnedMesh::draw(void*, void*, void*)
     }
 
     // +0x558 = the height probe's first output -> HeightOverTerrain.
-    *reinterpret_cast<unsigned int*>(ra + (0x558 - 0x360)) = m_dword48;
+    *reinterpret_cast<float*>(ra + (0x558 - 0x360)) = m_heightOverTerrain;
 
     // The shader quality, from IRenderer::getVideoOptions()'s +0x04 with 4.
     void* const videoOptions = viewSlot<void*>(base, 0x74);

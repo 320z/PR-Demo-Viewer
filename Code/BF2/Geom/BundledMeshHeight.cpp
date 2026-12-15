@@ -4,6 +4,8 @@
 #ifdef BF2_IMAGE_RENDDX9
 #include "BundledMesh.h"
 #include "BundledMeshTemplate.h"
+#include "SkinnedMesh.h"
+#include "SkinnedMeshTemplate.h"
 #include "StaticMesh.h"
 #include "XpLightManager.h"
 #if !BF2_PLUGIN_ABI_NATIVE
@@ -30,14 +32,10 @@ namespace {
 
 // The instance publishes a flat PE table. Keep the repeated +A4 calls: its result
 // is refreshed at each shipped site rather than cached across a collision callback.
-world::IObject* meshRoot(BundledMesh* mesh)
+world::IObject* meshRoot(void* mesh)
 {
     typedef world::IObject* (__thiscall* Function)(void*);
-    return reinterpret_cast<Function>(mesh->m_vptr[0xA4 / 4])(mesh);
-}
-const Vec3& meshPosition(const BundledMesh* mesh)
-{
-    return *reinterpret_cast<const Vec3*>(&mesh->m_partTransforms[0]->m[12]);
+    return reinterpret_cast<Function>((*static_cast<void***>(mesh))[0xA4 / 4])(mesh);
 }
 
 // These four-slot predicates have no virtual destructor on either ABI. The actual
@@ -108,18 +106,18 @@ public:
     BundledMesh* mesh;
     void* owner;
 };
-} // anonymous namespace
 
-void BundledMesh::updateHeightOverTerrain()
+// The body both geometry classes carry (BundledMesh 0x10104160, SkinnedMesh 0x101A6A20), each on
+// its own transform and its own three fields. `position` is that transform's translation, read
+// again after every collision callback.
+void probeHeight(void* mesh, const Vec3& position, float& heightOverTerrain,
+                 float& shadowSunHeight, unsigned char& underRoof)
 {
-    if (!m_heightmapCluster || !m_ownerObject)
-        return;
-
     // Retail uses process-wide scratch, resets hitObject only before the first
     // probe, and shares the root filter between the first and third probes.
     static Vec3 down = {0.0f, 0.0f, 0.0f};
     static Vec3 up = {0.0f, 0.0f, 0.0f};
-    down.y = meshRoot(this)->getVisualBoundingRadius() * -4.0f;
+    down.y = meshRoot(mesh)->getVisualBoundingRadius() * -4.0f;
     up.y = g_LightManager->getShadowRoofRayLength();
     static Vec3 hitPoint = {0.0f, 0.0f, 0.0f};
     static Vec3 hitNormal = {0.0f, 0.0f, 0.0f};
@@ -127,30 +125,47 @@ void BundledMesh::updateHeightOverTerrain()
     hitObject = 0;
     static int hitPart;
     static BundledRootIgnorePredicator rootFilter;
-    rootFilter.root = meshRoot(this);
+    rootFilter.root = meshRoot(mesh);
     if (reinterpret_cast<world::ObjectManager*>(objectManager)->intersectLine(hitObject, hitPoint, hitNormal, hitPart,
-            meshPosition(this), down, &rootFilter, true, false, true, true, 0))
-        m_heightOverTerrain = meshPosition(this).y - hitPoint.y;
+            position, down, &rootFilter, true, false, true, true, 0))
+        heightOverTerrain = position.y - hitPoint.y;
     else
-        m_heightOverTerrain = meshRoot(this)->getVisualBoundingRadius() * 4.0f;
+        heightOverTerrain = meshRoot(mesh)->getVisualBoundingRadius() * 4.0f;
 
     const Vec2& fadeRange = g_LightManager->getShadowSunHeightOverFade();
     down.y = -fadeRange.y;
     if (reinterpret_cast<world::ObjectManager*>(objectManager)->intersectLine(hitObject, hitPoint, hitNormal, hitPart,
-            meshPosition(this), down, &heightFlags, false, false, true, true, 0))
-        m_shadowSunHeight = meshPosition(this).y - hitPoint.y;
+            position, down, &heightFlags, false, false, true, true, 0))
+        shadowSunHeight = position.y - hitPoint.y;
     else
-        m_shadowSunHeight = fadeRange.y;
+        shadowSunHeight = fadeRange.y;
 
-    m_heightOverTerrain -= meshRoot(this)->getVisualBoundingRadius();
-    if (m_heightOverTerrain < 0.0f)
-        m_heightOverTerrain = 0.0f;
-    float radius = meshRoot(this)->getVisualBoundingRadius();
+    heightOverTerrain -= meshRoot(mesh)->getVisualBoundingRadius();
+    if (heightOverTerrain < 0.0f)
+        heightOverTerrain = 0.0f;
+    float radius = meshRoot(mesh)->getVisualBoundingRadius();
     if (radius < 2.0f)
         radius = 2.0f;
-    m_heightOverTerrain /= radius;
-    m_underRoof = reinterpret_cast<world::ObjectManager*>(objectManager)->intersectLine(hitObject, hitPoint, hitNormal, hitPart,
-        meshPosition(this), up, &rootFilter, false, false, false, false, 0);
+    heightOverTerrain /= radius;
+    underRoof = reinterpret_cast<world::ObjectManager*>(objectManager)->intersectLine(hitObject, hitPoint, hitNormal, hitPart,
+        position, up, &rootFilter, false, false, false, false, 0);
+}
+} // anonymous namespace
+
+void BundledMesh::updateHeightOverTerrain()
+{
+    if (!m_heightmapCluster || !m_ownerObject)
+        return;
+    probeHeight(this, *reinterpret_cast<const Vec3*>(&m_partTransforms[0]->m[12]),
+                m_heightOverTerrain, m_shadowSunHeight, m_underRoof);
+}
+
+void SkinnedMesh::updateHeightOverTerrain()
+{
+    if (!m_heightmapCluster || !m_ownerObject || !m_template->m_loaded)
+        return;
+    probeHeight(this, *reinterpret_cast<const Vec3*>(&m_transform->m[12]),
+                m_heightOverTerrain, m_shadowSunHeight, m_underRoof);
 }
 
 bool bundledMeshTraceAdditive(BundledMesh* mesh, const Vec3& origin,

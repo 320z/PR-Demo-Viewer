@@ -732,7 +732,7 @@ void SkinnedMeshTemplate::readMaterials(::renddx9abi::HostNonlinearStream* strea
                 shaderName[nameLength] = 0;
                 ::strlwr(shaderName);
 
-                // Match substrings in the lowercase shader name; draw flags belong to the LOD.
+                // Match substrings in the lowercase shader name.
                 if (std::strstr(shaderName, "tangent"))
                     m_byte0FC = 1;                     // +0xFC, the template-wide tangent flag
                 if (std::strstr(shaderName, "humanskin"))
@@ -801,7 +801,25 @@ void SkinnedMeshTemplate::readMaterials(::renddx9abi::HostNonlinearStream* strea
 
                     ::renddx9abi::engineFree(rawName);
                 }
-                (void)hasRealSecondTexture;
+
+                // PE 0x101109E6..0x10110A6E (the 1.50 repack's image): the five flags the draws, the
+                // shadow pass and finalizeMaterials read. A normal map without "tangent" in the name
+                // is an object-space one.
+                if (hasRealSecondTexture)
+                {
+                    scratchMaterial[0x188] = 1;                     // has a normal map
+                    if (!std::strstr(shaderName, "tangent"))
+                        scratchMaterial[0x189] = 1;
+                }
+                if (std::strstr(shaderName, "alpha_test"))
+                {
+                    scratchMaterial[0x18A] = 1;
+                    lodRecord[0x81] = 1;                            // the LOD has an alpha shadow pass
+                }
+                if (std::strstr(shaderName, "envmap"))
+                    scratchMaterial[0x18B] = 1;
+                if (!hasRealSecondTexture && std::strstr(shaderName, "colormapgloss"))
+                    scratchMaterial[0x18C] = 1;
 
                 // Read draw-range values directly into the material record.
                 stream->read(scratchMaterial + 0x18, 4);          // baseVertex
