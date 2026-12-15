@@ -438,8 +438,10 @@ void Terrain::applyFrameConstants()
         const double lod = static_cast<double>(culler->lodDistance);
         const float near0 = static_cast<float>(lod * culler->lodFactor20);
         const float far0  = static_cast<float>(lod * culler->lodFactor24);
-        const float near1 = static_cast<float>(lod * culler->lodFactor28);
-        const double far1 = lod * culler->lodFactor2C;
+        float morphStart, morphStop, lod2Start;
+        culler->coarseLodFactors(morphStart, morphStop, lod2Start);
+        const float near1 = static_cast<float>(lod * morphStart);
+        const double far1 = lod * morphStop;
         const double inv0 = 1.0 / (far0 - near0);
         if (kSquaredMorphLimits)
         {

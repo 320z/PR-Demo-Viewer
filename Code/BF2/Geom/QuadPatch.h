@@ -298,6 +298,10 @@ public:
     void setStitchedLods(bool on);                                   // version >= 0x1A content only
     void markBaseCells(TerrainCullerNode* node);
 
+    // Where the middle detail level starts and stops morphing into the coarsest one, and where the
+    // coarsest one starts, as multiples of lodDistance.
+    void coarseLodFactors(float& morphStart, float& morphStop, float& lod2Start) const;
+
     void update();                                                   // 0x100E7080  slot +0x28 of Terrain calls it: LOD distance, the walk, the crack fixup
     void walkRoot(TerrainCullerNode* node);                          // 0x100E6D50  the root's sphere/corner tests, then the mode dispatch
     void walkMode3(TerrainCullerNode* parent);                       // 0x100E59A0  mode 3 (the shipped default): per child - tests, LOD, push or descend

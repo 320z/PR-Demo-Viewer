@@ -917,6 +917,7 @@ void TerrainCuller::setBaseCellSize(int size)
     if (size != 16 && size != 32 && size != 64 && size != 128 && size != 256 && size != 512)
         return;
     param14 = size;
+    terrain->m_lightingDirty = 1;
     markBaseCells(nodes);
 }
 
@@ -930,6 +931,30 @@ void TerrainCuller::markBaseCells(TerrainCullerNode* node)
     node->fileByteEE = node->bounds.extent.x == static_cast<float>(param14) ? 1 : 0;
     for (int c = 0; c < 4; ++c)
         markBaseCells(node->child[c]);
+}
+
+// Two nodes of different levels meet without a hole only when the finer one has morphed completely
+// along their edge and the coarser one has not started yet. A node of level 0 begins within
+// lodDistance and ends at most its diagonal further, so level 1 may not morph before that. The
+// shipped factor, 2, is short of it whenever lodDistance is close to the base cell size, as on the
+// levels with 128 m cells: there slivers of the ground were open, showing the sky behind them.
+// The distance to a node adds the camera's height where the shader squares both, hence the second
+// square root: level 2 starts where level 1 has finished at any height.
+void TerrainCuller::coarseLodFactors(float& morphStart, float& morphStop, float& lod2Start) const
+{
+    const float root2 = 1.41421356f;
+    const float farthestLod0 = 1.0f + root2 * static_cast<float>(param14) / static_cast<float>(lodDistance);
+    morphStart = lodFactor28;
+    morphStop  = lodFactor2C;
+    lod2Start  = lodFactor30;
+    if (morphStart >= farthestLod0)
+        return;
+    const float width = lodFactor2C - lodFactor28;
+    morphStart = farthestLod0;
+    morphStop  = farthestLod0 + width;
+    const float complete = root2 * std::sqrt(morphStart * morphStart + width * width);
+    if (lod2Start < complete)
+        lod2Start = complete;
 }
 
 void TerrainCuller::setStitchedLods(bool on)
@@ -1361,7 +1386,9 @@ void TerrainCuller::walkMode3(TerrainCullerNode* parent)
         const double lodDist = static_cast<double>(lodDistance);
         if (distance > lodDist)
         {
-            if (distance > lodDist * lodFactor30)
+            float morphStart, morphStop, lod2Start;
+            coarseLodFactors(morphStart, morphStop, lod2Start);
+            if (distance > lodDist * lod2Start)
                 setLod(child, 2);
             else
                 setLod(child, 1);
