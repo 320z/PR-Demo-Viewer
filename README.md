@@ -41,8 +41,8 @@ in the Wine prefix (about 1.7 GB instead of about 4.6 GB). Details in
 [releases page](https://github.com/320z/PR-Demo-Viewer/releases).
 
 ```sh
-tar -xzf PR-Demo-Viewer-Linux-v1.0.2-linux-x64.tar.gz
-cd PR-Demo-Viewer-Linux-v1.0.2-linux-x64
+tar -xzf PR-Demo-Viewer-Linux-v1.0.2-linux.3-linux-x64.tar.gz
+cd PR-Demo-Viewer-Linux-v1.0.2-linux.3-linux-x64
 ./setup-engine.sh
 ./launch.sh
 ```
