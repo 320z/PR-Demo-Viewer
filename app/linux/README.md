@@ -26,6 +26,8 @@ No .NET runtime is needed for the published self-contained bundle.
 Download and extract the release tarball, then:
 
 ```sh
+tar -xzf PR-Demo-Viewer-Linux-v1.0.2-linux-x64.tar.gz
+cd PR-Demo-Viewer-Linux-v1.0.2-linux-x64
 ./setup-engine.sh    # once: Wine prefix (d3dx9, VC++ runtime, DXVK) + engine folder
 ./launch.sh          # the viewer
 ```
