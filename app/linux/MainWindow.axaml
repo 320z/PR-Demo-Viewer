@@ -1,0 +1,142 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PRDemoViewer.MainWindow"
+        Title="PR Demo Viewer"
+        Width="1024" Height="640" MinWidth="860" MinHeight="480">
+  <DockPanel>
+    <Menu DockPanel.Dock="Top">
+      <MenuItem x:Name="SettingsItem" Header="Settings">
+        <MenuItem x:Name="KeysItem" Click="OnKeys"/>
+        <MenuItem x:Name="FolderItem" Click="OnChooseFolder"/>
+        <MenuItem x:Name="UpdatesItem" ToggleType="Radio" Click="OnUpdates"/>
+        <MenuItem x:Name="LogsItem" Click="OnLogs"/>
+        <MenuItem x:Name="UninstallItem" Click="OnUninstall"/>
+      </MenuItem>
+      <MenuItem x:Name="LanguageItem" Header="Language"/>
+      <MenuItem x:Name="ExitItem" Header="Exit" Click="OnExit"/>
+    </Menu>
+    <Border x:Name="UpdateBar" DockPanel.Dock="Top" IsVisible="False"
+            Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+            BorderThickness="0,0,0,1" Padding="10,6">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button x:Name="UpdateButton" Classes="quiet" Click="OnUpdate"/>
+          <Button x:Name="NotNowButton" Classes="quiet" Margin="8,0,0,0" Click="OnNotNow"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <TextBlock x:Name="UpdateText" VerticalAlignment="Center"/>
+          <Button x:Name="UpdatePage" Classes="mark" Padding="4,0" Click="OnSiteUpdate"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Foreground="{StaticResource Soft}"
+               FontSize="12" TextWrapping="Wrap" Margin="2,12,0,0"/>
+    <Grid ColumnDefinitions="380,*" Margin="14">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="RefreshButton" Classes="quiet" Padding="9,6" Click="OnRefresh">
+              <PathIcon Width="16" Height="16" Data="M12 5V1L7 6l5 5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/>
+            </Button>
+            <Button Classes="quiet" Margin="8,0,0,0" Padding="9,6" Click="OnOpenFile">
+              <StackPanel Orientation="Horizontal">
+                <PathIcon Width="16" Height="16" Margin="0,0,8,0"
+                          Data="M3 5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                <TextBlock x:Name="OpenText"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+          <TextBlock Text="Demos" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <ListBox x:Name="List" Background="Transparent" BorderThickness="0"
+                 SelectionChanged="OnSelect" DoubleTapped="OnListDoubleClick" KeyDown="OnListKey">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Margin" Value="0,0,0,4"/>
+              <Setter Property="Padding" Value="8"/>
+            </Style>
+            <Style Selector="ListBoxItem:pointerover">
+              <Setter Property="Background" Value="#1E2429"/>
+            </Style>
+            <Style Selector="ListBoxItem:selected">
+              <Setter Property="Background" Value="#252B31"/>
+              <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+              <Setter Property="BorderThickness" Value="3,0,0,0"/>
+            </Style>
+            <Style Selector="ListBoxItem:selected:pointerover">
+              <Setter Property="Background" Value="#2B3238"/>
+            </Style>
+          </ListBox.Styles>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <DockPanel>
+                <Border Width="112" Height="63" Background="{StaticResource Line}" CornerRadius="4" ClipToBounds="True">
+                  <Image Source="{Binding Picture}" Stretch="UniformToFill"/>
+                </Border>
+                <StackPanel Margin="14,2,0,0">
+                  <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding When}" Margin="0,1,0,0"/>
+                  <TextBlock Text="{Binding Where}" Foreground="{StaticResource Soft}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DockPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock x:Name="NoDemosHint" DockPanel.Dock="Bottom" Margin="2,8,0,0" FontSize="12"
+                   Foreground="{StaticResource Soft}" TextWrapping="Wrap" IsVisible="False"
+                   Text="No demos found here. PR records them in Documents/ProjectReality/Profiles/&lt;profile&gt;/demos — or use Open another file to pick one anywhere."/>
+      </DockPanel>
+      <Border Grid.Column="1" Background="{StaticResource Panel}">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Height="225" Background="{StaticResource Line}" CornerRadius="4" ClipToBounds="True">
+            <Image x:Name="Picture" Stretch="UniformToFill"/>
+          </Border>
+          <StackPanel DockPanel.Dock="Bottom" Margin="22,0,22,18">
+            <StackPanel x:Name="EmptyStatePanel" Margin="0,0,0,14" Spacing="8" IsVisible="False">
+              <TextBlock Text="Point the viewer at your Project Reality: BF2 folder to enable Watch."
+                         TextWrapping="Wrap" Foreground="{StaticResource Soft}"/>
+              <Button x:Name="ChooseFolderButton" Classes="quiet" HorizontalAlignment="Left" Click="OnChooseFolder"/>
+            </StackPanel>
+            <StackPanel x:Name="ProfilePanel" Margin="0,0,0,14">
+              <DockPanel>
+                <ComboBox x:Name="Profiles" DockPanel.Dock="Right" Width="200" SelectionChanged="OnProfile"/>
+                <TextBlock x:Name="ProfileLabel" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBlock x:Name="ProfileNote" Foreground="{StaticResource Soft}" FontSize="12"
+                         TextWrapping="Wrap" Margin="0,7,0,0"/>
+            </StackPanel>
+            <Button x:Name="WatchButton" Classes="primary" Margin="0,0,0,18" Click="OnWatch"/>
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,-7,0">
+                <Button Classes="mark" Tag="https://github.com/samussd/PR-Demo-Viewer/releases/latest"
+                        ToolTip.Tip="GitHub" Click="OnMark">
+                  <PathIcon x:Name="GitHubPath" Width="16" Height="16"/>
+                </Button>
+                <Button Classes="mark" Tag="https://www.youtube.com/@Samwkaz"
+                        ToolTip.Tip="YouTube" Click="OnMark">
+                  <PathIcon x:Name="YouTubePath" Width="16" Height="16"/>
+                </Button>
+                <Button Classes="mark" Tag="https://www.tiktok.com/@samwka_"
+                        ToolTip.Tip="TikTok" Click="OnMark">
+                  <PathIcon x:Name="TikTokPath" Width="16" Height="16"/>
+                </Button>
+                <Button x:Name="DiscordButton" Classes="mark" ToolTip.Tip="Discord" Click="OnDiscord">
+                  <PathIcon x:Name="DiscordPath" Width="16" Height="16"/>
+                </Button>
+              </StackPanel>
+              <TextBlock x:Name="CreatedBy" VerticalAlignment="Center" Foreground="{StaticResource Soft}"
+                         FontSize="12" TextWrapping="Wrap"/>
+            </DockPanel>
+          </StackPanel>
+          <StackPanel x:Name="Details" Margin="22,18,22,0">
+            <TextBlock x:Name="MapLabel" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock x:Name="WhenLabel" Margin="0,6,0,0"/>
+            <TextBlock x:Name="ServerLabel" Margin="0,8,0,0" Foreground="{StaticResource Soft}" FontSize="12" TextWrapping="Wrap"/>
+            <TextBlock x:Name="FileLabel" Margin="0,4,0,0" Foreground="{StaticResource Soft}" FontSize="12" TextWrapping="Wrap"/>
+            <TextBlock x:Name="WarningLabel" Margin="0,12,0,0" Foreground="{StaticResource Warn}" TextWrapping="Wrap"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>
