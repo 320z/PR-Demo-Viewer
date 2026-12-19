@@ -7,8 +7,8 @@ The viewer window is a native Avalonia app. The game engine (`BF2.exe`) is still
 Windows build, run under Wine — it is the only Windows piece left, and it needs no
 .NET in its Wine prefix.
 
-Created by samu · Linux port by 320z. Upstream: [samussd/PR-Demo-Viewer](https://github.com/samussd/PR-Demo-Viewer)
-(GPL-3.0). This port is GPL-3.0 too, like the engine.
+Created by samu · Linux port by 320z (GPL-3.0). This port is GPL-3.0 too, like
+the engine.
 
 ## Requirements
 
@@ -23,14 +23,19 @@ No .NET runtime is needed for the published self-contained bundle.
 
 ## Quick start
 
-Download and extract the release tarball, then:
+Download and extract the release tarball (`<version>` is the release version), then:
 
 ```sh
-tar -xzf PR-Demo-Viewer-Linux-v1.0.2-linux.3-linux-x64.tar.gz
-cd PR-Demo-Viewer-Linux-v1.0.2-linux.3-linux-x64
+tar -xzf PR-Demo-Viewer-Linux-<version>-linux-x64.tar.gz
+cd PR-Demo-Viewer-Linux-<version>-linux-x64
 ./setup-engine.sh    # once: Wine prefix (d3dx9, VC++ runtime, DXVK) + engine folder
 ./launch.sh          # the viewer
 ```
+
+Or build directly from source instead (needs the .NET 8 SDK; see
+[Building from source](#building-from-source) below), copy `setup-engine.sh`,
+`launch.sh` and this README next to the published binary, then run
+`./setup-engine.sh` and `./launch.sh`.
 
 Pick a demo and click **Watch**. The first time, point the viewer at your Project
 Reality folder (**Settings → Choose Project Reality folder**); it is remembered in
@@ -75,6 +80,8 @@ dotnet publish app/linux/PRDemoViewer.Linux.csproj -c Release -r linux-x64 --sel
 ```
 
 Then copy `setup-engine.sh`, `launch.sh` and this README next to the published
-binary. `app/src/` and `Code/` (the upstream Windows app and engine) are untouched
-by this port; portable upstream files (`Demo.cs`, `Durations.cs`, `Profile.cs`,
-`Texts.cs`, `Update.cs`) are linked directly into the Linux project.
+binary, and run `./setup-engine.sh` once, then `./launch.sh`. `Code/` is untouched
+by this port; `app/src/Game.cs` includes the case-duplicate env-var fix for
+running under Wine (Issue #3), and portable upstream files (`Demo.cs`,
+`Durations.cs`, `Profile.cs`, `Texts.cs`, `Update.cs`) are linked directly into
+the Linux project.

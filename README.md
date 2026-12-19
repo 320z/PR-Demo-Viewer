@@ -34,17 +34,22 @@ Reality installation: the program reads the maps and models from there and never
 
 ### Linux (native UI + Wine engine)
 
-This fork adds a native Linux Avalonia (.NET 8) frontend. Only the C++ engine
+A native Linux Avalonia (.NET 8) frontend is included. Only the C++ engine
 (`engine/BF2.exe`) runs under Wine, with DXVK; no .NET Framework 4.7.2 is needed
 in the Wine prefix (about 1.7 GB instead of about 4.6 GB). Details in
-[app/linux/README.md](app/linux/README.md); builds are on the
-[releases page](https://github.com/320z/PR-Demo-Viewer/releases).
+[app/linux/README.md](app/linux/README.md).
 
 ```sh
-tar -xzf PR-Demo-Viewer-Linux-v1.0.2-linux.3-linux-x64.tar.gz
-cd PR-Demo-Viewer-Linux-v1.0.2-linux.3-linux-x64
+tar -xzf PR-Demo-Viewer-Linux-<version>-linux-x64.tar.gz
+cd PR-Demo-Viewer-Linux-<version>-linux-x64
 ./setup-engine.sh
 ./launch.sh
+```
+
+Or build directly from source (needs the .NET 8 SDK):
+
+```sh
+dotnet publish app/linux/PRDemoViewer.Linux.csproj -c Release -r linux-x64 --self-contained true
 ```
 
 Created by samu ([samussd/PR-Demo-Viewer](https://github.com/samussd/PR-Demo-Viewer),

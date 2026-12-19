@@ -185,9 +185,9 @@ namespace PRDemoViewer
         {
             UpdateBar.IsVisible = update != null && !updateDismissed;
             if (update == null) return;
-            UpdateText.Text = Texts.UpdateFound(update.Version) + " · Linux build — download the linux-x64 bundle from the releases page";
+            UpdateText.Text = Texts.UpdateFound(update.Version) + " · see the releases page for details";
             UpdatePage.Content = Texts.WhatChanged;
-            UpdateButton.Content = Texts.Download;    // on Linux the release page has the zip
+            UpdateButton.Content = Texts.Download;    // on Linux, the releases page is the download
         }
 
         void OnUpdate(object sender, RoutedEventArgs e) => OpenExternal(Update.Page);
