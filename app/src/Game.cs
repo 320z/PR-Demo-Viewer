@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -65,6 +66,7 @@ namespace PRDemoViewer
                 UseShellExecute = false,
                 RedirectStandardError = true,
             };
+            DeduplicateEnvironment();
             start.EnvironmentVariables["OPENBF2_CONTENT"] = pr.Folder;
             start.EnvironmentVariables["OPENBF2_HOME"] = Path.Combine(data, "profile");
             start.EnvironmentVariables["OPENBF2_BORDERLESS"] = window == null ? "1" : "0";
@@ -78,6 +80,18 @@ namespace PRDemoViewer
                               demo.Version + " on " + demo.Map + ", " + Environment.OSVersion;
             Task.Run(() => SaveMessages(game, versions, Path.Combine(data, "engine.log")));
             return game;
+        }
+
+        // [CHOSEN, not recovered] (Issue #3) Under Wine the inherited Linux environment can
+        // hold keys that differ only by case (NO_PROXY and no_proxy); reading
+        // ProcessStartInfo.EnvironmentVariables then throws ArgumentException before the
+        // game starts. Drop each later duplicate from this process's environment; on
+        // native Windows keys cannot collide, so nothing is modified.
+        static void DeduplicateEnvironment()
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in Environment.GetEnvironmentVariables().Keys)
+                if (!seen.Add(name)) Environment.SetEnvironmentVariable(name, null);
         }
 
         // The game keeps the shaders it compiled and goes by the files' dates, which an update of PR can
