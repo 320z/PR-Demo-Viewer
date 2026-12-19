@@ -32,6 +32,14 @@ Reality installation: the program reads the maps and models from there and never
    [releases page](https://github.com/samussd/PR-Demo-Viewer/releases/latest).
 2. Open PR Demo Viewer, pick a demo and click **Watch**.
 
+The program is not signed, so Windows may say it protected your PC: **More info > Run anyway**.
+
+Windows 10 or 11 is needed, with the DirectX 9 and Visual C++ (x86) components that Project Reality
+itself uses. If one is missing, the program says so and offers Microsoft's page.
+
+What it writes (its settings, the logs and a cache) goes to `%LOCALAPPDATA%\PRDemoViewer`. To remove
+everything, use **Settings > Uninstall** or Windows' own list of programs.
+
 ### Linux (native UI + Wine engine)
 
 A native Linux Avalonia (.NET 8) frontend is included. Only the C++ engine
@@ -54,14 +62,6 @@ dotnet publish app/linux/PRDemoViewer.Linux.csproj -c Release -r linux-x64 --sel
 
 Created by samu ([samussd/PR-Demo-Viewer](https://github.com/samussd/PR-Demo-Viewer),
 GPL-3.0); Linux port by 320z.
-
-The program is not signed, so Windows may say it protected your PC: **More info > Run anyway**.
-
-Windows 10 or 11 is needed, with the DirectX 9 and Visual C++ (x86) components that Project Reality
-itself uses. If one is missing, the program says so and offers Microsoft's page.
-
-What it writes (its settings, the logs and a cache) goes to `%LOCALAPPDATA%\PRDemoViewer`. To remove
-everything, use **Settings > Uninstall** or Windows' own list of programs.
 
 ### Updates
 
