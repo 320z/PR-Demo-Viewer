@@ -42,6 +42,24 @@ itself uses. If one is missing, the program says so and offers Microsoft's page.
 What it writes (its settings, the logs and a cache) goes to `%LOCALAPPDATA%\PRDemoViewer`. To remove
 everything, use **Settings > Uninstall** or Windows' own list of programs.
 
+### Linux (native UI + Wine engine)
+
+A native Linux Avalonia (.NET 8) frontend is included under `app/linux/`. Only the C++ engine
+(`engine/BF2.exe`) runs through Wine/DXVK, with the portable files from `app/src/` linked directly;
+its prefix needs no .NET (about 1.7 GB, installed by `setup-engine.sh`). Demos and live rounds work
+the same way; problem reports land in `reports/` in the data dir (`~/.local/share/PRDemoViewer`).
+
+```sh
+tar -xzf PR-Demo-Viewer-Linux-<version>-linux-x64.tar.gz
+cd PR-Demo-Viewer-Linux-<version>-linux-x64
+./setup-engine.sh    # once: Wine prefix (d3dx9, VC++ runtime, DXVK) + engine folder
+./launch.sh          # the viewer
+```
+
+Or build from source instead: `dotnet publish app/linux/PRDemoViewer.Linux.csproj -c Release -r linux-x64 --self-contained true`
+then copy `setup-engine.sh`, `launch.sh` and `app/linux/README.md` next to the published binary
+(see that README for requirements). GPL-3.0; upstream by samu, Linux port by 320z.
+
 ### Updates
 
 When it opens, the program asks GitHub whether there is a newer version and, if so, says it at the top
