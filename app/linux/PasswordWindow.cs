@@ -19,7 +19,7 @@ namespace PRDemoViewer
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = Brush("Back");
             Foreground = Brush("Text");
-            FontFamily = new FontFamily("Segoe UI, DejaVu Sans, sans-serif");
+            FontFamily = new FontFamily("Adwaita Sans, Inter, Cantarell, Noto Sans, sans-serif");
             FontSize = 14;
             var all = new StackPanel { Margin = new Thickness(24, 22, 24, 20) };
             all.Children.Add(new TextBlock { Text = Texts.LivePasswordAsk, FontSize = 18, FontWeight = FontWeight.SemiBold,

@@ -77,6 +77,7 @@ namespace PRDemoViewer
                 Screen.Height = Screens.Primary.Bounds.Height;
             }
             AddHandler(DragDrop.DropEvent, OnDrop);
+            PropertyChanged += OnWindowPropertyChanged;   // the custom title bar's border and glyphs
 
             LoadSettings();
             Texts.Use(Setting("language"));
@@ -337,6 +338,7 @@ namespace PRDemoViewer
                 text = text.Replace("{0}", rows.Count.ToString() + " (" + folders + ")");
             }
             Status.Text = text;
+            ToolTip.SetTip(Status, text);
             EmptyStatePanel.IsVisible = pr == null;
             NoDemosHint.IsVisible = pr != null && rows.Count == 0;
         }
@@ -482,6 +484,38 @@ namespace PRDemoViewer
         }
 
         void OnExit(object sender, RoutedEventArgs e) => Close();
+
+        // --- The custom title bar (SystemDecorations=None): drag, resize strips, window buttons. ---
+
+        void OnWindowPropertyChanged(object sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property != WindowStateProperty) return;
+            bool maximized = WindowState == WindowState.Maximized;
+            OuterBorder.BorderThickness = new Thickness(maximized ? 0 : 1);
+            MaximizeGlyph.IsVisible = !maximized;
+            RestoreGlyph.IsVisible = maximized;
+        }
+
+        void OnMinimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+        void OnToggleMaximize(object sender, RoutedEventArgs e) =>
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+        void OnCloseWindow(object sender, RoutedEventArgs e) => Close();
+
+        void OnTitleDrag(object sender, PointerPressedEventArgs e)
+        {
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+        }
+
+        void OnTitleDoubleTap(object sender, TappedEventArgs e) => OnToggleMaximize(sender, e);
+
+        void OnResizeDrag(object sender, PointerPressedEventArgs e)
+        {
+            if (WindowState != WindowState.Normal) return;
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            BeginResizeDrag(Enum.Parse<Avalonia.Controls.WindowEdge>((string)((Control)sender).Tag), e);
+        }
 
         bool DemoOpen => game != null || Game.EngineRunning();
 

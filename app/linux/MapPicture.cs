@@ -75,6 +75,7 @@ namespace PRDemoViewer
                 pixels[at] = (byte)Math.Min(255, pixels[at] + b);
                 pixels[at + 1] = (byte)Math.Min(255, pixels[at + 1] + g);
                 pixels[at + 2] = (byte)Math.Min(255, pixels[at + 2] + r);
+                pixels[at + 3] = 255;
             }
 
             int offset = 128;
@@ -109,9 +110,7 @@ namespace PRDemoViewer
                         int px = bx * 4 + (i % 4), py = by * 4 + (i / 4);
                         int c = (int)((bits >> (2 * i)) & 3) * 3;
                         if (small)
-                            Add(bx, by, (byte)(pixels[(by * outWidth + bx) * 4 + 2] + colors[c] / 16),
-                                         (byte)(pixels[(by * outWidth + bx) * 4 + 1] + colors[c + 1] / 16),
-                                         (byte)(pixels[(by * outWidth + bx) * 4] + colors[c + 2] / 16));
+                            Add(bx, by, (byte)(colors[c] / 16), (byte)(colors[c + 1] / 16), (byte)(colors[c + 2] / 16));
                         else
                             Put(px, py, colors[c], colors[c + 1], colors[c + 2]);
                     }

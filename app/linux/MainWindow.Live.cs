@@ -99,6 +99,14 @@ namespace PRDemoViewer
             };
             liveTimer.Start();
             relay = Relay.Address(Setting("relay"));        // only an address that answered before
+            // Startup state, stated outright instead of trusting load-time IsChecked application:
+            // Demos checked and showing, whatever order Avalonia applied XAML properties in.
+            LiveTab.IsChecked = false;
+            DemosTab.IsChecked = true;
+            DemosPage.IsVisible = true;
+            LivePage.IsVisible = false;
+            DemoButtons.IsVisible = true;
+            LiveActions.IsVisible = false;
             RefreshLive();
         }
 
@@ -129,7 +137,10 @@ namespace PRDemoViewer
         void OnTab(object sender, RoutedEventArgs e)
         {
             if (LivePage == null) return;       // still being built
-            bool live = LiveShown;
+            // The sender, not LiveTab.IsChecked: during Avalonia's group transition the other tab's
+            // IsChecked can still read stale when Checked fires, which left Demos checked/underlined
+            // while LivePage showed. Checked only fires on the tab that just became checked.
+            bool live = sender == LiveTab;
             DemosPage.IsVisible = !live;
             LivePage.IsVisible = live;
             DemoButtons.IsVisible = !live;

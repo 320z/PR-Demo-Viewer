@@ -18,7 +18,7 @@ namespace PRDemoViewer
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = Brush("Back");
             Foreground = Brush("Text");
-            FontFamily = new FontFamily("Segoe UI, DejaVu Sans, sans-serif");
+            FontFamily = new FontFamily("Adwaita Sans, Inter, Cantarell, Noto Sans, sans-serif");
             FontSize = 14;
 
             var heading = new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
